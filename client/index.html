@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GoldenEye Reborn</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { overflow: hidden; background: #000; font-family: 'Courier New', monospace; }
+    canvas { display: block; }
+
+    #hud {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 10;
+    }
+
+    #crosshair {
+      position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+    }
+    #crosshair div { position: absolute; background: rgba(255,255,255,0.8); }
+    #crosshair .h { width: 20px; height: 2px; top: -1px; }
+    #crosshair .v { width: 2px; height: 20px; left: -1px; }
+    #crosshair .h.l { right: 8px; }
+    #crosshair .h.r { left: 8px; }
+    #crosshair .v.t { bottom: 8px; }
+    #crosshair .v.b { top: 8px; }
+    #crosshair .dot {
+      width: 3px; height: 3px; border-radius: 50%;
+      top: -1.5px; left: -1.5px; background: rgba(255,80,80,0.9);
+    }
+
+    #connection-status {
+      position: absolute; top: 10px; left: 10px;
+      color: #fff; font-size: 14px;
+      text-shadow: 0 0 4px rgba(0,0,0,0.8);
+    }
+
+    #player-count {
+      position: absolute; top: 30px; left: 10px;
+      color: #aaa; font-size: 12px;
+      text-shadow: 0 0 4px rgba(0,0,0,0.8);
+    }
+
+    #click-to-play {
+      position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      color: #fff; font-size: 24px;
+      text-shadow: 0 0 10px rgba(255,255,255,0.5);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.6; }
+      50% { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div id="crosshair" style="display: none;">
+      <div class="h l"></div>
+      <div class="h r"></div>
+      <div class="v t"></div>
+      <div class="v b"></div>
+      <div class="dot"></div>
+    </div>
+    <div id="connection-status">Connecting...</div>
+    <div id="player-count"></div>
+    <div id="click-to-play">Click to play</div>
+  </div>
+  <script type="module" src="main.ts"></script>
+</body>
+</html>

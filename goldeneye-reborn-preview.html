@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GoldenEye Reborn — Preview</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #000; font-family: 'Courier New', monospace; }
+  canvas { display: block; }
+
+  #hud {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 10;
+  }
+
+  /* Health bar */
+  #health-bar {
+    position: absolute; bottom: 30px; left: 30px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  #health-bar .icon { font-size: 22px; }
+  #health-bar .bar-bg {
+    width: 200px; height: 14px; background: rgba(0,0,0,0.6);
+    border: 1px solid rgba(255,255,255,0.3); border-radius: 2px;
+  }
+  #health-bar .bar-fill {
+    height: 100%; width: 80%; background: linear-gradient(90deg, #e74c3c, #ff6b6b);
+    border-radius: 1px; transition: width 0.3s;
+  }
+  #health-label {
+    color: #ff6b6b; font-size: 16px; font-weight: bold;
+    text-shadow: 0 0 8px rgba(231,76,60,0.5);
+  }
+
+  /* Armor bar */
+  #armor-bar {
+    position: absolute; bottom: 55px; left: 30px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  #armor-bar .bar-bg {
+    width: 200px; height: 14px; background: rgba(0,0,0,0.6);
+    border: 1px solid rgba(255,255,255,0.3); border-radius: 2px;
+  }
+  #armor-bar .bar-fill {
+    height: 100%; width: 60%; background: linear-gradient(90deg, #3498db, #74b9ff);
+    border-radius: 1px;
+  }
+  #armor-label {
+    color: #74b9ff; font-size: 16px; font-weight: bold;
+    text-shadow: 0 0 8px rgba(52,152,219,0.5);
+  }
+
+  /* Ammo */
+  #ammo {
+    position: absolute; bottom: 30px; right: 30px;
+    text-align: right;
+  }
+  #ammo-count {
+    font-size: 42px; color: #fff; font-weight: bold;
+    text-shadow: 0 0 10px rgba(255,255,255,0.3);
+  }
+  #ammo-max { font-size: 18px; color: rgba(255,255,255,0.5); }
+  #weapon-name {
+    font-size: 14px; color: rgba(255,200,100,0.8);
+    text-transform: uppercase; letter-spacing: 2px;
+    margin-top: 4px;
+  }
+
+  /* Crosshair */
+  #crosshair {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+  }
+  #crosshair div {
+    position: absolute; background: rgba(255,255,255,0.8);
+  }
+  #crosshair .h {
+    width: 20px; height: 2px; top: -1px;
+  }
+  #crosshair .v {
+    width: 2px; height: 20px; left: -1px;
+  }
+  #crosshair .h.l { right: 8px; }
+  #crosshair .h.r { left: 8px; }
+  #crosshair .v.t { bottom: 8px; }
+  #crosshair .v.b { top: 8px; }
+  #crosshair .dot {
+    width: 3px; height: 3px; border-radius: 50%;
+    top: -1.5px; left: -1.5px; background: rgba(255,80,80,0.9);
+  }
+
+  /* Killfeed */
+  #killfeed {
+    position: absolute; top: 20px; right: 20px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .kill-entry {
+    background: rgba(0,0,0,0.5); padding: 5px 12px;
+    border-radius: 3px; font-size: 13px; color: #fff;
+    animation: fadeIn 0.3s ease;
+    border-left: 3px solid #e74c3c;
+  }
+  .kill-entry .killer { color: #74b9ff; }
+  .kill-entry .victim { color: #ff6b6b; }
+  .kill-entry .weapon-icon { color: #ffd700; margin: 0 6px; }
+
+  /* Score */
+  #score {
+    position: absolute; top: 20px; left: 20px;
+    background: rgba(0,0,0,0.5); padding: 8px 16px;
+    border-radius: 4px; border-left: 3px solid #ffd700;
+  }
+  #score-label { font-size: 11px; color: rgba(255,255,255,0.5); text-transform: uppercase; letter-spacing: 2px; }
+  #score-value { font-size: 28px; color: #ffd700; font-weight: bold; text-shadow: 0 0 10px rgba(255,215,0,0.3); }
+  #timer {
+    position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+    font-size: 20px; color: rgba(255,255,255,0.7);
+    background: rgba(0,0,0,0.4); padding: 5px 15px; border-radius: 4px;
+  }
+
+  /* Mode badge */
+  #mode-badge {
+    position: absolute; top: 60px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; color: #ffd700; text-transform: uppercase;
+    letter-spacing: 3px; background: rgba(0,0,0,0.4);
+    padding: 3px 12px; border-radius: 3px;
+    border: 1px solid rgba(255,215,0,0.3);
+  }
+
+  /* Minimap */
+  #minimap {
+    position: absolute; bottom: 100px; right: 30px;
+    width: 120px; height: 120px;
+    background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 4px; overflow: hidden;
+  }
+  #minimap canvas { width: 100%; height: 100%; }
+
+  /* Info overlay */
+  #info {
+    position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; color: rgba(255,255,255,0.35);
+    letter-spacing: 1px;
+  }
+
+  /* Damage vignette */
+  #damage-vignette {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; opacity: 0;
+    background: radial-gradient(ellipse at center, transparent 50%, rgba(255,0,0,0.4) 100%);
+    transition: opacity 0.1s;
+  }
+
+  @keyframes fadeIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <!-- Health -->
+  <div id="armor-bar">
+    <span style="font-size:18px; color:#74b9ff;">🛡</span>
+    <div class="bar-bg"><div class="bar-fill" id="armor-fill"></div></div>
+    <span id="armor-label">60</span>
+  </div>
+  <div id="health-bar">
+    <span class="icon">❤</span>
+    <div class="bar-bg"><div class="bar-fill" id="health-fill"></div></div>
+    <span id="health-label">80</span>
+  </div>
+
+  <!-- Ammo -->
+  <div id="ammo">
+    <div id="weapon-name">KF7 Soviet</div>
+    <span id="ammo-count">22</span><span id="ammo-max"> / 30</span>
+  </div>
+
+  <!-- Crosshair -->
+  <div id="crosshair">
+    <div class="h l"></div>
+    <div class="h r"></div>
+    <div class="v t"></div>
+    <div class="v b"></div>
+    <div class="dot"></div>
+  </div>
+
+  <!-- Killfeed -->
+  <div id="killfeed">
+    <div class="kill-entry"><span class="killer">GoldenEye007</span><span class="weapon-icon">🔫</span><span class="victim">Boris</span></div>
+    <div class="kill-entry"><span class="killer">Natalya</span><span class="weapon-icon">💣</span><span class="victim">Janus42</span></div>
+    <div class="kill-entry"><span class="killer">Yohann</span><span class="weapon-icon">🎯</span><span class="victim">Trevelyan</span></div>
+  </div>
+
+  <!-- Score -->
+  <div id="score">
+    <div id="score-label">Score</div>
+    <div id="score-value">12</div>
+  </div>
+
+  <!-- Timer -->
+  <div id="timer">4:32</div>
+  <div id="mode-badge">Deathmatch — Bunker</div>
+
+  <!-- Damage vignette -->
+  <div id="damage-vignette"></div>
+
+  <!-- Info -->
+  <div id="info">GOLDENEYE REBORN — PREVIEW — THREE.JS + NODE.JS</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ============ SCENE SETUP ============
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x1a1a2e, 0.035);
+
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 1.7, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.8;
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+// ============ LIGHTING ============
+const ambient = new THREE.AmbientLight(0x2a2a4a, 0.4);
+scene.add(ambient);
+
+// Main ceiling lights
+const ceilingPositions = [
+  [0, 2.9, -4], [0, 2.9, 0], [0, 2.9, 4], [0, 2.9, 8],
+  [-3, 2.9, -2], [3, 2.9, 2], [-3, 2.9, 6], [3, 2.9, -6]
+];
+ceilingPositions.forEach((pos, i) => {
+  const light = new THREE.PointLight(0xffeedd, 0.8, 8);
+  light.position.set(...pos);
+  light.castShadow = true;
+  light.shadow.mapSize.width = 512;
+  light.shadow.mapSize.height = 512;
+  scene.add(light);
+
+  // Light fixture
+  const fixtureGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.05, 8);
+  const fixtureMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.8, roughness: 0.2 });
+  const fixture = new THREE.Mesh(fixtureGeo, fixtureMat);
+  fixture.position.set(pos[0], 2.95, pos[2]);
+  scene.add(fixture);
+
+  // Glow
+  const glowGeo = new THREE.SphereGeometry(0.08, 8, 8);
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffeedd });
+  const glow = new THREE.Mesh(glowGeo, glowMat);
+  glow.position.set(pos[0], 2.88, pos[2]);
+  scene.add(glow);
+});
+
+// Red emergency light
+const redLight = new THREE.PointLight(0xff2200, 0.5, 6);
+redLight.position.set(-4, 2.5, -8);
+scene.add(redLight);
+
+// ============ MATERIALS ============
+const floorMat = new THREE.MeshStandardMaterial({
+  color: 0x3a3a3a, roughness: 0.7, metalness: 0.1
+});
+const wallMat = new THREE.MeshStandardMaterial({
+  color: 0x4a4a55, roughness: 0.6, metalness: 0.15
+});
+const wallMat2 = new THREE.MeshStandardMaterial({
+  color: 0x3d4a3d, roughness: 0.65, metalness: 0.1
+});
+const ceilingMat = new THREE.MeshStandardMaterial({
+  color: 0x555566, roughness: 0.8, metalness: 0.05
+});
+const metalMat = new THREE.MeshStandardMaterial({
+  color: 0x888899, roughness: 0.3, metalness: 0.8
+});
+const darkMetalMat = new THREE.MeshStandardMaterial({
+  color: 0x444455, roughness: 0.4, metalness: 0.7
+});
+const crateMat = new THREE.MeshStandardMaterial({
+  color: 0x6b5b3a, roughness: 0.85, metalness: 0.0
+});
+const redMat = new THREE.MeshStandardMaterial({
+  color: 0xcc3333, roughness: 0.5, metalness: 0.2
+});
+
+// ============ BUNKER GEOMETRY ============
+// Floor
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 24), floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.position.set(0, 0, 0);
+floor.receiveShadow = true;
+scene.add(floor);
+
+// Ceiling
+const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(12, 24), ceilingMat);
+ceiling.rotation.x = Math.PI / 2;
+ceiling.position.set(0, 3, 0);
+scene.add(ceiling);
+
+// Walls
+function addWall(w, h, d, x, y, z, mat, ry = 0) {
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || wallMat);
+  wall.position.set(x, y, z);
+  wall.rotation.y = ry;
+  wall.castShadow = true;
+  wall.receiveShadow = true;
+  scene.add(wall);
+  return wall;
+}
+
+// Main corridor walls
+addWall(0.3, 3, 24, -6, 1.5, 0);
+addWall(0.3, 3, 24, 6, 1.5, 0);
+addWall(12, 3, 0.3, 0, 1.5, -12);
+addWall(12, 3, 0.3, 0, 1.5, 12);
+
+// Interior walls (bunker rooms)
+addWall(0.2, 3, 6, -3, 1.5, -5, wallMat2);
+addWall(0.2, 3, 4, 3, 1.5, -3, wallMat2);
+addWall(4, 3, 0.2, -1, 1.5, -2, wallMat2);
+addWall(3, 3, 0.2, 4.5, 1.5, 4, wallMat2);
+addWall(0.2, 3, 5, -2, 1.5, 6.5, wallMat2);
+
+// ============ PROPS ============
+// Metal crates
+function addCrate(x, z, sx = 0.8, sy = 0.8, sz = 0.8) {
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), crateMat);
+  crate.position.set(x, sy / 2, z);
+  crate.castShadow = true;
+  crate.receiveShadow = true;
+  scene.add(crate);
+
+  // Metal edges
+  const edgeMat = darkMetalMat;
+  const edgeGeo = new THREE.BoxGeometry(sx + 0.02, 0.04, sz + 0.02);
+  const topEdge = new THREE.Mesh(edgeGeo, edgeMat);
+  topEdge.position.set(x, sy, z);
+  scene.add(topEdge);
+  const botEdge = new THREE.Mesh(edgeGeo, edgeMat);
+  botEdge.position.set(x, 0.02, z);
+  scene.add(botEdge);
+}
+
+addCrate(-4.5, -8);
+addCrate(-4.5, -7, 0.8, 0.5, 0.8);
+addCrate(-3.8, -8.5, 0.6, 0.6, 0.6);
+addCrate(4, 7);
+addCrate(4.7, 7.3, 0.6, 1.2, 0.6);
+addCrate(2, 1, 1, 0.5, 0.6);
+addCrate(-4, 3, 0.7, 0.7, 0.7);
+
+// Barrels
+function addBarrel(x, z, color = 0x445544) {
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.3, 0.3, 1, 12),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.6 })
+  );
+  barrel.position.set(x, 0.5, z);
+  barrel.castShadow = true;
+  scene.add(barrel);
+
+  // Barrel rim
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.3, 0.02, 8, 12),
+    metalMat
+  );
+  rim.position.set(x, 1, z);
+  rim.rotation.x = Math.PI / 2;
+  scene.add(rim);
+}
+
+addBarrel(5, -9);
+addBarrel(5.4, -8.5);
+addBarrel(-5, 8, 0x993333);
+addBarrel(-1, -6);
+addBarrel(4.5, 1, 0x335544);
+
+// Metal pipes on walls
+function addPipe(x1, z1, x2, z2, y = 2.5) {
+  const dir = new THREE.Vector3(x2 - x1, 0, z2 - z1);
+  const len = dir.length();
+  const pipe = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.04, 0.04, len, 8),
+    metalMat
+  );
+  pipe.position.set((x1 + x2) / 2, y, (z1 + z2) / 2);
+  pipe.rotation.z = Math.PI / 2;
+  pipe.rotation.y = Math.atan2(dir.z, dir.x);
+  scene.add(pipe);
+}
+
+addPipe(-5.8, -12, -5.8, 12, 2.6);
+addPipe(5.8, -12, 5.8, 12, 2.6);
+
+// Door frames
+function addDoorFrame(x, z, ry = 0) {
+  const frameMat = darkMetalMat;
+  // Left post
+  const left = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.4, 0.15), frameMat);
+  const right = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.4, 0.15), frameMat);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1.2), frameMat);
+
+  const group = new THREE.Group();
+  left.position.set(0, 1.2, -0.5);
+  right.position.set(0, 1.2, 0.5);
+  top.position.set(0, 2.4, 0);
+  group.add(left, right, top);
+  group.position.set(x, 0, z);
+  group.rotation.y = ry;
+  scene.add(group);
+}
+
+addDoorFrame(-3, -1.8, Math.PI / 2);
+addDoorFrame(3, -0.8, Math.PI / 2);
+addDoorFrame(-2, 4, 0);
+
+// Armor pickup (glowing)
+const armorPickup = new THREE.Group();
+const armorGeo = new THREE.BoxGeometry(0.4, 0.5, 0.3);
+const armorMesh = new THREE.Mesh(armorGeo, new THREE.MeshStandardMaterial({
+  color: 0x3498db, roughness: 0.3, metalness: 0.7, emissive: 0x1a5276, emissiveIntensity: 0.3
+}));
+armorMesh.position.y = 0.8;
+armorPickup.add(armorMesh);
+const armorGlow = new THREE.PointLight(0x3498db, 0.5, 3);
+armorGlow.position.y = 0.8;
+armorPickup.add(armorGlow);
+armorPickup.position.set(-4, 0, 0);
+scene.add(armorPickup);
+
+// Weapon pickup (glowing)
+const weaponPickup = new THREE.Group();
+const wpnGeo = new THREE.BoxGeometry(0.6, 0.15, 0.15);
+const wpnMesh = new THREE.Mesh(wpnGeo, new THREE.MeshStandardMaterial({
+  color: 0xe67e22, roughness: 0.3, metalness: 0.8, emissive: 0x784212, emissiveIntensity: 0.3
+}));
+wpnMesh.position.y = 0.8;
+weaponPickup.add(wpnMesh);
+const wpnGlow = new THREE.PointLight(0xe67e22, 0.5, 3);
+wpnGlow.position.y = 0.8;
+weaponPickup.add(wpnGlow);
+weaponPickup.position.set(3, 0, 6);
+scene.add(weaponPickup);
+
+// ============ ENEMY PLAYER (simple mannequin) ============
+function createPlayer(color, x, z, ry) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.2 });
+
+  // Body
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.3), mat);
+  body.position.y = 1.15;
+  body.castShadow = true;
+  group.add(body);
+
+  // Head
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), mat);
+  head.position.y = 1.7;
+  head.castShadow = true;
+  group.add(head);
+
+  // Legs
+  const legGeo = new THREE.BoxGeometry(0.15, 0.6, 0.2);
+  const legL = new THREE.Mesh(legGeo, mat);
+  legL.position.set(-0.12, 0.4, 0);
+  group.add(legL);
+  const legR = new THREE.Mesh(legGeo, mat);
+  legR.position.set(0.12, 0.4, 0);
+  group.add(legR);
+
+  // Arms
+  const armGeo = new THREE.BoxGeometry(0.12, 0.55, 0.15);
+  const armL = new THREE.Mesh(armGeo, mat);
+  armL.position.set(-0.35, 1.1, 0);
+  group.add(armL);
+  const armR = new THREE.Mesh(armGeo, mat);
+  armR.position.set(0.35, 1.05, -0.1);
+  armR.rotation.x = -0.5;
+  group.add(armR);
+
+  // Weapon in hand
+  const wpn = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.06, 0.4),
+    darkMetalMat
+  );
+  wpn.position.set(0.35, 1.0, -0.35);
+  wpn.rotation.x = -0.5;
+  group.add(wpn);
+
+  group.position.set(x, 0, z);
+  group.rotation.y = ry;
+  scene.add(group);
+  return group;
+}
+
+const enemy1 = createPlayer(0xcc4444, 2, -6, 0.5);
+const enemy2 = createPlayer(0x44aa44, -4, 8, -2.5);
+const enemy3 = createPlayer(0xddaa33, 4, -1, Math.PI);
+
+// ============ FPS WEAPON VIEW ============
+const weaponGroup = new THREE.Group();
+
+// Gun body
+const gunBody = new THREE.Mesh(
+  new THREE.BoxGeometry(0.06, 0.08, 0.55),
+  new THREE.MeshStandardMaterial({ color: 0x2c2c2c, roughness: 0.3, metalness: 0.9 })
+);
+weaponGroup.add(gunBody);
+
+// Gun barrel
+const barrel = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.015, 0.018, 0.25, 8),
+  new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.2, metalness: 0.95 })
+);
+barrel.rotation.x = Math.PI / 2;
+barrel.position.set(0, 0.02, -0.38);
+weaponGroup.add(barrel);
+
+// Magazine
+const mag = new THREE.Mesh(
+  new THREE.BoxGeometry(0.04, 0.15, 0.06),
+  new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.4, metalness: 0.7 })
+);
+mag.position.set(0, -0.1, 0.05);
+weaponGroup.add(mag);
+
+// Stock
+const stock = new THREE.Mesh(
+  new THREE.BoxGeometry(0.05, 0.06, 0.2),
+  new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.8, metalness: 0.1 })
+);
+stock.position.set(0, -0.01, 0.35);
+weaponGroup.add(stock);
+
+// Grip
+const grip = new THREE.Mesh(
+  new THREE.BoxGeometry(0.04, 0.1, 0.05),
+  new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.5, metalness: 0.5 })
+);
+grip.position.set(0, -0.08, 0.15);
+grip.rotation.x = 0.2;
+weaponGroup.add(grip);
+
+// Hand (right)
+const handMat = new THREE.MeshStandardMaterial({ color: 0xd4a574, roughness: 0.8, metalness: 0.0 });
+const hand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.1), handMat);
+hand.position.set(0, -0.05, 0.12);
+weaponGroup.add(hand);
+
+// Hand (left, on foregrip)
+const handL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.08), handMat);
+handL.position.set(0, -0.04, -0.12);
+weaponGroup.add(handL);
+
+// Position weapon in view
+weaponGroup.position.set(0.32, -0.28, -0.5);
+weaponGroup.rotation.set(0, 0.05, 0);
+camera.add(weaponGroup);
+scene.add(camera);
+
+// ============ ANIMATION ============
+let time = 0;
+let bobPhase = 0;
+let lookX = 0, lookY = 0;
+let autoRotate = true;
+
+// Simulated camera path
+function getCameraPath(t) {
+  const speed = 0.15;
+  const p = t * speed;
+  return {
+    x: Math.sin(p * 0.7) * 3,
+    z: Math.cos(p * 0.4) * 6,
+    ry: Math.sin(p * 0.3) * 0.4 + Math.PI
+  };
+}
+
+// HUD animations
+let timerSeconds = 272;
+setInterval(() => {
+  timerSeconds--;
+  if (timerSeconds < 0) timerSeconds = 300;
+  const min = Math.floor(timerSeconds / 60);
+  const sec = timerSeconds % 60;
+  document.getElementById('timer').textContent = `${min}:${sec.toString().padStart(2, '0')}`;
+}, 1000);
+
+// Simulated damage flash
+setInterval(() => {
+  const vignette = document.getElementById('damage-vignette');
+  vignette.style.opacity = '0.6';
+  setTimeout(() => { vignette.style.opacity = '0'; }, 200);
+
+  // Update health
+  const hp = 60 + Math.floor(Math.random() * 40);
+  document.getElementById('health-fill').style.width = hp + '%';
+  document.getElementById('health-label').textContent = hp;
+}, 5000);
+
+// Simulated ammo decrease
+let ammo = 22;
+setInterval(() => {
+  ammo--;
+  if (ammo <= 0) ammo = 30;
+  document.getElementById('ammo-count').textContent = ammo;
+}, 800);
+
+function animate() {
+  requestAnimationFrame(animate);
+  time += 0.016;
+
+  // Camera movement (auto walk simulation)
+  const path = getCameraPath(time);
+  camera.position.x = path.x;
+  camera.position.z = path.z;
+  camera.position.y = 1.7 + Math.sin(time * 5) * 0.02;
+  camera.rotation.y = path.ry + Math.sin(time * 0.5) * 0.15;
+  camera.rotation.x = Math.sin(time * 0.7) * 0.05;
+
+  // Weapon bob
+  bobPhase += 0.016 * 5;
+  weaponGroup.position.x = 0.32 + Math.sin(bobPhase) * 0.008;
+  weaponGroup.position.y = -0.28 + Math.abs(Math.sin(bobPhase * 0.5)) * 0.006;
+
+  // Pickups float animation
+  armorMesh.position.y = 0.8 + Math.sin(time * 2) * 0.1;
+  armorMesh.rotation.y = time;
+  wpnMesh.position.y = 0.8 + Math.sin(time * 2 + 1) * 0.1;
+  wpnMesh.rotation.y = -time;
+
+  // Enemy subtle animation
+  enemy1.position.x = 2 + Math.sin(time * 0.8) * 0.5;
+  enemy1.rotation.y = 0.5 + Math.sin(time * 0.5) * 0.3;
+  enemy2.position.z = 8 + Math.sin(time * 0.6) * 0.8;
+  enemy3.children[3].rotation.x = Math.sin(time * 3) * 0.15; // leg animation
+
+  // Red emergency light pulse
+  redLight.intensity = 0.3 + Math.sin(time * 2) * 0.2;
+
+  renderer.render(scene, camera);
+}
+
+animate();
+
+// Resize handler
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
