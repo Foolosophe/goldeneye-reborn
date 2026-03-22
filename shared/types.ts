@@ -75,14 +75,10 @@ export interface InputPacket {
   shoot: boolean;
   reload: boolean;
   weaponSlot: number;
-  /** Whether the player is using a gamepad (for aim assist). */
-  useGamepad?: boolean;
   /** Client-reported aim origin when shooting (camera position). */
   aimOrigin?: Vec3Tuple;
   /** Client-reported aim direction when shooting (normalized). */
   aimDir?: Vec3Tuple;
-  /** Client-reported position for pickup collection. */
-  clientPos?: Vec3Tuple;
 }
 
 /** Life state of a player */
@@ -95,7 +91,6 @@ export interface PlayerState {
   rotation: RotationTuple;
   state: PlayerLifeState;
   health: number;
-  armor: number;
   crouching: boolean;
   weaponId: string;
 }
@@ -180,53 +175,6 @@ export interface ShotFiredPacket {
   hit: boolean;
 }
 
-/** A pickup item on the map. */
-export interface PickupState {
-  id: number;
-  type: 'armor';
-  position: Vec3Tuple;
-  active: boolean;
-}
-
-/** Server → all clients: pickup state sync */
-export interface PickupSyncPacket {
-  type: 'pickup_sync';
-  pickups: PickupState[];
-}
-
-/** Server → all clients: a pickup was collected */
-export interface PickupCollectedPacket {
-  type: 'pickup_collected';
-  pickupId: number;
-  playerId: string;
-}
-
-/** Match lifecycle state */
-export type MatchLifecycleState = 'waiting' | 'countdown' | 'playing' | 'ended';
-
-/** Score entry for a player */
-export interface ScoreEntry {
-  playerId: string;
-  kills: number;
-  deaths: number;
-}
-
-/** Server → all clients: match state update */
-export interface MatchStatePacket {
-  type: 'match_state';
-  state: MatchLifecycleState;
-  timeRemaining: number;
-  killLimit: number;
-  scores: ScoreEntry[];
-}
-
-/** Server → all clients: match ended with final scores */
-export interface MatchEndPacket {
-  type: 'match_end';
-  winner: string | null;
-  scores: ScoreEntry[];
-}
-
 /** Union of all server-to-client message types */
 export type ServerMessage =
   | WorldStatePacket
@@ -239,11 +187,7 @@ export type ServerMessage =
   | DeathPacket
   | RespawnPacket
   | ShotFiredPacket
-  | AmmoUpdatePacket
-  | MatchStatePacket
-  | MatchEndPacket
-  | PickupSyncPacket
-  | PickupCollectedPacket;
+  | AmmoUpdatePacket;
 
 /** Union of all client-to-server message types */
 export type ClientMessage = InputPacket;

@@ -62,7 +62,7 @@ wss.on('connection', (ws: WebSocket) => {
   // Register the player
   room.playerManager.addPlayer(playerId);
   room.combatSystem.addPlayer(playerId);
-  room.matchManager.addPlayer(playerId);
+  console.log(`[SERVER] Player ${playerId} connected. Total players: ${room.playerManager.getPlayerCount()} IDs: [${room.playerManager.getPlayerIds().join(', ')}]`);
   clients.set(ws, { playerId, roomId });
   playerSockets.set(playerId, ws);
 
@@ -74,12 +74,6 @@ wss.on('connection', (ws: WebSocket) => {
       tick: room.gameLoop.getCurrentTick(),
     }),
   );
-
-  // Send current match state
-  ws.send(JSON.stringify(room.matchManager.buildStatePacket()));
-
-  // Send current pickup state
-  ws.send(JSON.stringify(room.pickupSystem.buildSyncPacket()));
 
   // Notify others
   for (const [otherWs, info] of clients) {
@@ -100,11 +94,12 @@ wss.on('connection', (ws: WebSocket) => {
   });
 
   ws.on('close', () => {
+    console.log(`[SERVER] Player ${playerId} disconnected.`);
     room.playerManager.removePlayer(playerId);
     room.combatSystem.removePlayer(playerId);
-    room.matchManager.removePlayer(playerId);
     clients.delete(ws);
     playerSockets.delete(playerId);
+    console.log(`[SERVER] Remaining players: ${room.playerManager.getPlayerCount()} IDs: [${room.playerManager.getPlayerIds().join(', ')}]`);
 
     // Notify others
     for (const [otherWs, info] of clients) {
@@ -134,5 +129,19 @@ function isValidInputPacket(msg: InputPacket): boolean {
 server.listen(SERVER_PORT, () => {
   console.log(`[GoldenEye Reborn] Server listening on port ${SERVER_PORT}`);
 });
+
+/** Graceful shutdown on SIGINT/SIGTERM. */
+function shutdown(): void {
+  console.log('\n[GoldenEye Reborn] Shutting down...');
+  wss.close();
+  server.close(() => {
+    process.exit(0);
+  });
+  // Force exit after 2s if graceful close hangs
+  setTimeout(() => process.exit(0), 2000).unref();
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
 
 export { server, wss, roomManager };

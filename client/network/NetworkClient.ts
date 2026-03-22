@@ -55,7 +55,7 @@ export class NetworkClient {
   }
 
   /** Send an input packet to the server. */
-  sendInput(actions: InputActions, aimOrigin?: Vec3Tuple, aimDir?: Vec3Tuple, useGamepad?: boolean, clientPos?: Vec3Tuple): void {
+  sendInput(actions: InputActions, aimOrigin?: Vec3Tuple, aimDir?: Vec3Tuple): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
     this.seq++;
@@ -78,16 +78,6 @@ export class NetworkClient {
     if (actions.shoot && aimOrigin && aimDir) {
       packet.aimOrigin = aimOrigin;
       packet.aimDir = aimDir;
-    }
-
-    // Attach gamepad flag for aim assist
-    if (useGamepad) {
-      packet.useGamepad = true;
-    }
-
-    // Always send client position for pickup collection
-    if (clientPos) {
-      packet.clientPos = clientPos;
     }
 
     this.ws.send(JSON.stringify(packet));

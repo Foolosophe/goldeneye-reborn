@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { CombatSystem } from '../../../server/CombatSystem.js';
 import {
   MAX_HEALTH,
-  MAX_ARMOR,
   RESPAWN_DELAY,
   RESPAWN_INVULNERABILITY,
   PLAYER_HEIGHT,
@@ -23,11 +22,6 @@ describe('CombatSystem', () => {
     it('should initialize with MAX_HEALTH', () => {
       combat.addPlayer('p1');
       expect(combat.getHealth('p1')).toBe(MAX_HEALTH);
-    });
-
-    it('should initialize with 0 armor', () => {
-      combat.addPlayer('p1');
-      expect(combat.getArmor('p1')).toBe(0);
     });
 
     it('should initialize as alive', () => {
@@ -69,7 +63,6 @@ describe('CombatSystem', () => {
       combat.addPlayer('p1');
       combat.removePlayer('p1');
       expect(combat.getHealth('p1')).toBe(0);
-      expect(combat.getArmor('p1')).toBe(0);
       expect(combat.isAlive('p1')).toBe(false);
       expect(combat.getWeaponState('p1')).toBeNull();
     });
@@ -89,8 +82,7 @@ describe('CombatSystem', () => {
       combat.addPlayer('victim');
     });
 
-    it('should deal full damage to health when armor is 0', () => {
-      // Body shot at feet level (not headshot)
+    it('should deal full damage to health', () => {
       const feetY = 0;
       const hitY = PLAYER_HEIGHT * 0.5; // mid-body
       const result = combat.processHit('attacker', 'victim', hitY, feetY, pp7);
@@ -99,44 +91,6 @@ describe('CombatSystem', () => {
       expect(result.damage).toBe(pp7.damage);
       expect(result.headshot).toBe(false);
       expect(combat.getHealth('victim')).toBe(MAX_HEALTH - pp7.damage);
-    });
-
-    it('should absorb damage with armor first, overflow to health', () => {
-      combat.addArmor('victim', 50);
-      // damage = 80 via a custom weapon def override
-      const customWeapon = { ...pp7, damage: 80, headshotMultiplier: 1.0 };
-      const feetY = 0;
-      const hitY = PLAYER_HEIGHT * 0.5;
-      const result = combat.processHit('attacker', 'victim', hitY, feetY, customWeapon);
-
-      expect(result.hit).toBe(true);
-      expect(result.damage).toBe(80);
-      // armor=50, damage=80 => armor absorbs 50, overflow 30 goes to health
-      expect(combat.getArmor('victim')).toBe(0);
-      expect(combat.getHealth('victim')).toBe(MAX_HEALTH - 30);
-    });
-
-    it('should absorb all damage if armor >= damage', () => {
-      combat.addArmor('victim', MAX_ARMOR);
-      const feetY = 0;
-      const hitY = PLAYER_HEIGHT * 0.5;
-      const result = combat.processHit('attacker', 'victim', hitY, feetY, pp7);
-
-      expect(result.hit).toBe(true);
-      expect(result.damage).toBe(pp7.damage);
-      // armor should absorb entirely
-      expect(combat.getArmor('victim')).toBe(MAX_ARMOR - pp7.damage);
-      expect(combat.getHealth('victim')).toBe(MAX_HEALTH);
-    });
-
-    it('should handle damage exactly equal to armor', () => {
-      combat.addArmor('victim', pp7.damage);
-      const feetY = 0;
-      const hitY = PLAYER_HEIGHT * 0.5;
-      combat.processHit('attacker', 'victim', hitY, feetY, pp7);
-
-      expect(combat.getArmor('victim')).toBe(0);
-      expect(combat.getHealth('victim')).toBe(MAX_HEALTH);
     });
 
     it('should deal 0 damage without crashing', () => {
@@ -171,20 +125,16 @@ describe('CombatSystem', () => {
     });
 
     it('should not hit a dead player', () => {
-      // Kill the victim first
       const oneHitKill = { ...pp7, damage: MAX_HEALTH, headshotMultiplier: 1.0 };
       combat.processHit('attacker', 'victim', PLAYER_HEIGHT * 0.5, 0, oneHitKill);
       expect(combat.isAlive('victim')).toBe(false);
 
-      // Try hitting again
       const result = combat.processHit('attacker', 'victim', PLAYER_HEIGHT * 0.5, 0, pp7);
       expect(result.hit).toBe(false);
       expect(result.victimId).toBeNull();
     });
 
     it('should not hit an invulnerable player', () => {
-      // Respawn to make invulnerable
-      // Kill first then respawn
       const oneHitKill = { ...pp7, damage: MAX_HEALTH, headshotMultiplier: 1.0 };
       combat.processHit('attacker', 'victim', PLAYER_HEIGHT * 0.5, 0, oneHitKill);
       combat.respawn('victim');
@@ -220,7 +170,7 @@ describe('CombatSystem', () => {
       const result = combat.processHit('attacker', 'victim', PLAYER_HEIGHT * 0.5, 0, overkillWeapon);
 
       expect(result.killed).toBe(true);
-      expect(combat.getHealth('victim')).toBe(0); // clamped to 0
+      expect(combat.getHealth('victim')).toBe(0);
     });
 
     it('should increment attacker kills and victim deaths on kill', () => {
@@ -235,8 +185,6 @@ describe('CombatSystem', () => {
       const lethalWeapon = { ...pp7, damage: MAX_HEALTH, headshotMultiplier: 1.0 };
       combat.processHit('attacker', 'victim', PLAYER_HEIGHT * 0.5, 0, lethalWeapon);
 
-      // Verify respawn timer is set by checking that update returns the player
-      // after RESPAWN_DELAY has elapsed
       const ready = combat.update(RESPAWN_DELAY + 0.01);
       expect(ready).toContain('victim');
     });
@@ -255,7 +203,6 @@ describe('CombatSystem', () => {
 
     beforeEach(() => {
       combat.addPlayer('p1');
-      // Kill the player
       combat.addPlayer('killer');
       const lethalWeapon = { ...pp7, damage: MAX_HEALTH, headshotMultiplier: 1.0 };
       combat.processHit('killer', 'p1', PLAYER_HEIGHT * 0.5, 0, lethalWeapon);
@@ -264,11 +211,6 @@ describe('CombatSystem', () => {
     it('should reset health to MAX_HEALTH', () => {
       combat.respawn('p1');
       expect(combat.getHealth('p1')).toBe(MAX_HEALTH);
-    });
-
-    it('should reset armor to 0', () => {
-      combat.respawn('p1');
-      expect(combat.getArmor('p1')).toBe(0);
     });
 
     it('should set alive to true', () => {
@@ -302,47 +244,6 @@ describe('CombatSystem', () => {
     });
   });
 
-  // ── getArmor / addArmor ──────────────────────────────────────────────────
-
-  describe('getArmor / addArmor', () => {
-    beforeEach(() => {
-      combat.addPlayer('p1');
-    });
-
-    it('should return 0 armor for a new player', () => {
-      expect(combat.getArmor('p1')).toBe(0);
-    });
-
-    it('should add armor correctly', () => {
-      const added = combat.addArmor('p1', 50);
-      expect(added).toBe(50);
-      expect(combat.getArmor('p1')).toBe(50);
-    });
-
-    it('should cap armor at MAX_ARMOR', () => {
-      combat.addArmor('p1', MAX_ARMOR + 50);
-      expect(combat.getArmor('p1')).toBe(MAX_ARMOR);
-    });
-
-    it('should return actual amount added when capped', () => {
-      combat.addArmor('p1', 80);
-      const added = combat.addArmor('p1', 50);
-      expect(added).toBe(MAX_ARMOR - 80);
-      expect(combat.getArmor('p1')).toBe(MAX_ARMOR);
-    });
-
-    it('should return 0 when already at MAX_ARMOR', () => {
-      combat.addArmor('p1', MAX_ARMOR);
-      const added = combat.addArmor('p1', 10);
-      expect(added).toBe(0);
-      expect(combat.getArmor('p1')).toBe(MAX_ARMOR);
-    });
-
-    it('should return 0 for a non-existent player', () => {
-      expect(combat.addArmor('ghost', 50)).toBe(0);
-    });
-  });
-
   // ── isAlive / isInvulnerable ─────────────────────────────────────────────
 
   describe('isAlive / isInvulnerable', () => {
@@ -361,7 +262,6 @@ describe('CombatSystem', () => {
       combat.respawn('p1');
       expect(combat.isInvulnerable('p1')).toBe(true);
 
-      // Advance time past invulnerability
       combat.update(RESPAWN_INVULNERABILITY + 0.01);
       expect(combat.isInvulnerable('p1')).toBe(false);
     });
@@ -397,9 +297,8 @@ describe('CombatSystem', () => {
       });
 
       it('should return false while reloading', () => {
-        // Fire all ammo to trigger auto-reload
         for (let i = 0; i < pp7.magazineSize; i++) {
-          combat.onFire('p1', 0); // 0 cooldown to fire rapidly
+          combat.onFire('p1', 0);
         }
         expect(combat.getWeaponState('p1')!.reloading).toBe(true);
         expect(combat.canFire('p1')).toBe(false);
@@ -447,8 +346,8 @@ describe('CombatSystem', () => {
 
     describe('startReload', () => {
       it('should start reload when ammo is not full', () => {
-        combat.onFire('p1', 0); // consume one round
-        combat.update(0.01); // clear cooldown partially
+        combat.onFire('p1', 0);
+        combat.update(0.01);
         const started = combat.startReload('p1');
         expect(started).toBe(true);
         expect(combat.getWeaponState('p1')!.reloading).toBe(true);
@@ -489,7 +388,6 @@ describe('CombatSystem', () => {
 
     describe('switchWeapon', () => {
       it('should switch to a valid weapon slot', () => {
-        // Switch to slot 1 (KF7)
         const switched = combat.switchWeapon('p1', 1);
         expect(switched).toBe(true);
         expect(combat.getWeaponId('p1')).toBe(WEAPON_LIST[1]!.id);
@@ -514,7 +412,7 @@ describe('CombatSystem', () => {
       });
 
       it('should not switch to the same weapon', () => {
-        const switched = combat.switchWeapon('p1', 0); // already on slot 0
+        const switched = combat.switchWeapon('p1', 0);
         expect(switched).toBe(false);
       });
 
@@ -558,11 +456,9 @@ describe('CombatSystem', () => {
       combat.onFire('p1', 0);
       combat.startReload('p1');
 
-      // Partial tick
       combat.update(pp7.reloadTime / 2);
       expect(combat.getWeaponState('p1')!.reloading).toBe(true);
 
-      // Complete
       combat.update(pp7.reloadTime / 2 + 0.01);
       expect(combat.getWeaponState('p1')!.reloading).toBe(false);
       expect(combat.getWeaponState('p1')!.ammo).toBe(pp7.magazineSize);
@@ -586,11 +482,9 @@ describe('CombatSystem', () => {
       const lethalWeapon = { ...pp7, damage: MAX_HEALTH, headshotMultiplier: 1.0 };
       combat.processHit('killer', 'p1', PLAYER_HEIGHT * 0.5, 0, lethalWeapon);
 
-      // Not yet
       const notReady = combat.update(RESPAWN_DELAY - 0.1);
       expect(notReady).not.toContain('p1');
 
-      // Now
       const ready = combat.update(0.2);
       expect(ready).toContain('p1');
     });
@@ -606,7 +500,6 @@ describe('CombatSystem', () => {
   describe('edge cases', () => {
     it('should return safe defaults for all getters on non-existent player', () => {
       expect(combat.getHealth('ghost')).toBe(0);
-      expect(combat.getArmor('ghost')).toBe(0);
       expect(combat.isAlive('ghost')).toBe(false);
       expect(combat.isInvulnerable('ghost')).toBe(false);
       expect(combat.getKills('ghost')).toBe(0);
@@ -635,40 +528,6 @@ describe('CombatSystem', () => {
       expect(combat.getKills('attacker')).toBe(2);
       expect(combat.getDeaths('v1')).toBe(1);
       expect(combat.getDeaths('v2')).toBe(1);
-    });
-
-    it('should handle headshot with armor — armor absorbs first then health', () => {
-      combat.addPlayer('attacker');
-      combat.addPlayer('victim');
-      combat.addArmor('victim', 30);
-
-      const pp7 = getWeapon('pp7');
-      // PP7 headshot = 25 * 3.0 = 75 damage
-      const feetY = 0;
-      const hitY = PLAYER_HEIGHT * 0.9; // headshot
-      const result = combat.processHit('attacker', 'victim', hitY, feetY, pp7);
-
-      const expectedDamage = Math.round(pp7.damage * pp7.headshotMultiplier); // 75
-      expect(result.damage).toBe(expectedDamage);
-      expect(result.headshot).toBe(true);
-      // armor=30 absorbs 30, overflow=45 goes to health
-      expect(combat.getArmor('victim')).toBe(0);
-      expect(combat.getHealth('victim')).toBe(MAX_HEALTH - 45);
-    });
-
-    it('should handle sniper bodyshot kill through armor', () => {
-      combat.addPlayer('attacker');
-      combat.addPlayer('victim');
-      combat.addArmor('victim', MAX_ARMOR);
-
-      const sniper = getWeapon('sniper');
-      // Sniper body shot = 100 damage, armor=100
-      // armor absorbs 100, overflow 0 -> health stays at MAX
-      const result = combat.processHit('attacker', 'victim', PLAYER_HEIGHT * 0.5, 0, sniper);
-      expect(result.damage).toBe(100);
-      expect(combat.getArmor('victim')).toBe(0);
-      expect(combat.getHealth('victim')).toBe(MAX_HEALTH);
-      expect(result.killed).toBe(false);
     });
 
     it('should re-add a player after removal', () => {

@@ -1,6 +1,5 @@
 import {
   MAX_HEALTH,
-  MAX_ARMOR,
   RESPAWN_DELAY,
   RESPAWN_INVULNERABILITY,
   PLAYER_HEIGHT,
@@ -22,7 +21,6 @@ export interface ShotResult {
 /** Internal player combat state. */
 interface CombatState {
   health: number;
-  armor: number;
   alive: boolean;
   respawnTimer: number;
   invulnerableTimer: number;
@@ -43,7 +41,6 @@ export class CombatSystem {
     const def = getWeapon(DEFAULT_WEAPON);
     this.states.set(id, {
       health: MAX_HEALTH,
-      armor: 0,
       alive: true,
       respawnTimer: 0,
       invulnerableTimer: 0,
@@ -67,11 +64,6 @@ export class CombatSystem {
   /** Get a player's health. */
   getHealth(id: string): number {
     return this.states.get(id)?.health ?? 0;
-  }
-
-  /** Get a player's armor. */
-  getArmor(id: string): number {
-    return this.states.get(id)?.armor ?? 0;
   }
 
   /** Check if a player is alive. */
@@ -196,15 +188,8 @@ export class CombatSystem {
     const multiplier = headshot ? def.headshotMultiplier : 1.0;
     const damage = Math.round(def.damage * multiplier);
 
-    // Apply damage: armor absorbs first, overflow goes to health
-    if (victimState.armor > 0) {
-      const armorAbsorbed = Math.min(damage, victimState.armor);
-      const overflow = damage - armorAbsorbed;
-      victimState.armor -= armorAbsorbed;
-      victimState.health = Math.max(0, victimState.health - overflow);
-    } else {
-      victimState.health = Math.max(0, victimState.health - damage);
-    }
+    // Apply damage directly to health
+    victimState.health = Math.max(0, victimState.health - damage);
     const killed = victimState.health <= 0;
 
     if (killed) {
@@ -294,7 +279,6 @@ export class CombatSystem {
     const state = this.states.get(id);
     if (state) {
       state.health = MAX_HEALTH;
-      state.armor = 0;
       state.alive = true;
       state.respawnTimer = 0;
       state.invulnerableTimer = RESPAWN_INVULNERABILITY;
@@ -308,15 +292,6 @@ export class CombatSystem {
         fireCooldown: 0,
       };
     }
-  }
-
-  /** Add armor to a player. Returns the actual amount added. */
-  addArmor(id: string, amount: number): number {
-    const state = this.states.get(id);
-    if (!state) return 0;
-    const before = state.armor;
-    state.armor = Math.min(MAX_ARMOR, state.armor + amount);
-    return state.armor - before;
   }
 
   // ── Private ────────────────────────────────────────────────────────

@@ -233,7 +233,8 @@ export class PhysicsWorld {
     to: { x: number; y: number; z: number },
   ): boolean {
     // Test XZ segment against all wall AABBs
-    for (const wall of ALL_WALL_AABBS) {
+    for (let i = 0; i < ALL_WALL_AABBS.length; i++) {
+      const wall = ALL_WALL_AABBS[i]!;
       if (segmentIntersectsAABB2D(from.x, from.z, to.x, to.z, wall)) {
         return false;
       }

@@ -1,5 +1,4 @@
-import { MAX_HEALTH, MAX_ARMOR } from '@shared/constants.js';
-import type { MatchLifecycleState, ScoreEntry } from '@shared/types.js';
+import { MAX_HEALTH } from '@shared/constants.js';
 
 /**
  * Manages the in-game HUD: health bar, kill feed, damage indicator, weapon info.
@@ -15,16 +14,10 @@ export class HUD {
   private enemyHealthBar: HTMLElement;
   private enemyHealthText: HTMLElement;
   private hitMarker: HTMLElement;
-  private armorBar: HTMLElement;
-  private armorText: HTMLElement;
   private weaponName: HTMLElement;
   private ammoText: HTMLElement;
   private reloadIndicator: HTMLElement;
   private scopeOverlay: HTMLElement;
-  private matchTimer: HTMLElement;
-  private matchCountdown: HTMLElement;
-  private matchScoreboard: HTMLElement;
-  private matchEndScreen: HTMLElement;
   private damageOpacity = 0;
   private enemyBarTimer = 0;
   private hitMarkerTimer = 0;
@@ -32,17 +25,6 @@ export class HUD {
   constructor() {
     // Create HUD container
     const hud = document.getElementById('hud')!;
-
-    // Armor bar (bottom left, above health)
-    const armorContainer = document.createElement('div');
-    armorContainer.id = 'armor-container';
-    armorContainer.innerHTML = `
-      <div id="armor-bar-bg">
-        <div id="armor-bar-fill"></div>
-      </div>
-      <span id="armor-text">100</span>
-    `;
-    hud.appendChild(armorContainer);
 
     // Health bar (bottom left)
     const healthContainer = document.createElement('div');
@@ -127,32 +109,6 @@ export class HUD {
     this.scopeOverlay.style.display = 'none';
     hud.appendChild(this.scopeOverlay);
 
-    // Match timer (top center)
-    this.matchTimer = document.createElement('div');
-    this.matchTimer.id = 'match-timer';
-    this.matchTimer.style.display = 'none';
-    hud.appendChild(this.matchTimer);
-
-    // Match countdown overlay
-    this.matchCountdown = document.createElement('div');
-    this.matchCountdown.id = 'match-countdown';
-    this.matchCountdown.style.display = 'none';
-    hud.appendChild(this.matchCountdown);
-
-    // Mini scoreboard (top left)
-    this.matchScoreboard = document.createElement('div');
-    this.matchScoreboard.id = 'match-scoreboard';
-    this.matchScoreboard.style.display = 'none';
-    hud.appendChild(this.matchScoreboard);
-
-    // Match end screen
-    this.matchEndScreen = document.createElement('div');
-    this.matchEndScreen.id = 'match-end-screen';
-    this.matchEndScreen.style.display = 'none';
-    hud.appendChild(this.matchEndScreen);
-
-    this.armorBar = document.getElementById('armor-bar-fill')!;
-    this.armorText = document.getElementById('armor-text')!;
     this.enemyHealthBar = document.getElementById('enemy-health-bar-fill')!;
     this.enemyHealthText = document.getElementById('enemy-health-text')!;
     this.healthBar = document.getElementById('health-bar-fill')!;
@@ -227,13 +183,6 @@ export class HUD {
     }
   }
 
-  /** Update armor display. */
-  setArmor(armor: number): void {
-    const pct = Math.max(0, Math.min(100, (armor / MAX_ARMOR) * 100));
-    this.armorBar.style.width = `${pct}%`;
-    this.armorText.textContent = String(Math.max(0, armor));
-  }
-
   /** Show or hide the scope overlay. */
   setScope(visible: boolean): void {
     this.scopeOverlay.style.display = visible ? 'block' : 'none';
@@ -278,61 +227,6 @@ export class HUD {
     this.deathScreen.style.display = 'none';
   }
 
-  /** Update the match state display (timer, scoreboard, countdown). */
-  setMatchState(state: MatchLifecycleState, timeRemaining: number, killLimit: number, scores: ScoreEntry[]): void {
-    // Timer display
-    if (state === 'playing') {
-      this.matchTimer.style.display = 'block';
-      const mins = Math.floor(timeRemaining / 60);
-      const secs = timeRemaining % 60;
-      this.matchTimer.textContent = `${mins}:${secs.toString().padStart(2, '0')}  ⌀${killLimit}`;
-    } else {
-      this.matchTimer.style.display = 'none';
-    }
-
-    // Countdown overlay
-    if (state === 'countdown') {
-      this.matchCountdown.style.display = 'flex';
-      this.matchCountdown.textContent = timeRemaining > 0 ? String(timeRemaining) : 'GO!';
-    } else {
-      this.matchCountdown.style.display = 'none';
-    }
-
-    // Mini scoreboard (show during playing)
-    if (state === 'playing' || state === 'countdown') {
-      this.matchScoreboard.style.display = 'block';
-      const top5 = scores.slice(0, 5);
-      this.matchScoreboard.innerHTML = top5
-        .map((s, i) => `<div class="sb-row">${i + 1}. ${s.playerId} <span class="sb-kd">${s.kills}/${s.deaths}</span></div>`)
-        .join('');
-    } else if (state !== 'ended') {
-      this.matchScoreboard.style.display = 'none';
-    }
-
-    // Hide end screen on new match
-    if (state === 'countdown' || state === 'playing') {
-      this.matchEndScreen.style.display = 'none';
-    }
-  }
-
-  /** Show the match end screen with final scores. */
-  showMatchEnd(winner: string | null, scores: ScoreEntry[]): void {
-    this.matchEndScreen.style.display = 'flex';
-    this.matchTimer.style.display = 'none';
-
-    const winnerText = winner ? `Winner: ${winner}` : 'Draw!';
-    const rows = scores
-      .map((s, i) => `<div class="me-row${i === 0 ? ' me-first' : ''}">${i + 1}. ${s.playerId} — ${s.kills} kills / ${s.deaths} deaths</div>`)
-      .join('');
-
-    this.matchEndScreen.innerHTML = `
-      <div class="me-title">MATCH OVER</div>
-      <div class="me-winner">${winnerText}</div>
-      <div class="me-scores">${rows}</div>
-      <div class="me-sub">Next match starting soon...</div>
-    `;
-  }
-
   /** Update per frame (fade damage overlay, timers). */
   update(dt: number): void {
     if (this.damageOpacity > 0) {
@@ -360,28 +254,6 @@ export class HUD {
   private injectStyles(): void {
     const style = document.createElement('style');
     style.textContent = `
-      #armor-container {
-        position: absolute; bottom: 50px; left: 20px;
-        display: flex; align-items: center; gap: 10px;
-        pointer-events: none;
-      }
-      #armor-bar-bg {
-        width: 200px; height: 16px;
-        background: rgba(0,0,0,0.6);
-        border: 1px solid rgba(255,255,255,0.3);
-        border-radius: 3px;
-        overflow: hidden;
-      }
-      #armor-bar-fill {
-        width: 100%; height: 100%;
-        background: #3498db;
-        transition: width 0.15s ease;
-      }
-      #armor-text {
-        color: #5dade2; font-size: 16px; font-weight: bold;
-        font-family: 'Courier New', monospace;
-        text-shadow: 0 0 6px rgba(0,0,0,0.8);
-      }
       #health-container {
         position: absolute; bottom: 20px; left: 20px;
         display: flex; align-items: center; gap: 10px;
@@ -540,72 +412,6 @@ export class HUD {
           rgba(0,0,0,0.95) 70%,
           #000 75%
         );
-      }
-      #match-timer {
-        position: absolute; top: 10px; left: 50%;
-        transform: translateX(-50%);
-        color: #fff; font-size: 22px; font-weight: bold;
-        font-family: 'Courier New', monospace;
-        text-shadow: 0 0 8px rgba(0,0,0,0.8);
-        background: rgba(0,0,0,0.4);
-        padding: 4px 16px; border-radius: 4px;
-        pointer-events: none;
-      }
-      #match-countdown {
-        position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-        display: flex; justify-content: center; align-items: center;
-        color: #ffdd44; font-size: 96px; font-weight: bold;
-        font-family: 'Courier New', monospace;
-        text-shadow: 0 0 30px rgba(255,220,68,0.6);
-        pointer-events: none; z-index: 60;
-      }
-      #match-scoreboard {
-        position: absolute; top: 40px; left: 20px;
-        pointer-events: none;
-      }
-      .sb-row {
-        color: #fff; font-size: 13px;
-        font-family: 'Courier New', monospace;
-        text-shadow: 0 0 4px rgba(0,0,0,0.8);
-        background: rgba(0,0,0,0.3);
-        padding: 2px 8px; margin-bottom: 2px;
-        border-radius: 2px;
-      }
-      .sb-kd {
-        color: #aaa; margin-left: 8px;
-      }
-      #match-end-screen {
-        position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-        background: rgba(0,0,0,0.8);
-        display: flex; flex-direction: column;
-        justify-content: center; align-items: center;
-        pointer-events: none; z-index: 70;
-      }
-      .me-title {
-        color: #ffdd44; font-size: 48px; font-weight: bold;
-        font-family: 'Courier New', monospace;
-        text-shadow: 0 0 20px rgba(255,220,68,0.6);
-        margin-bottom: 10px;
-      }
-      .me-winner {
-        color: #fff; font-size: 24px;
-        font-family: 'Courier New', monospace;
-        margin-bottom: 20px;
-      }
-      .me-scores {
-        display: flex; flex-direction: column; gap: 4px;
-      }
-      .me-row {
-        color: #ccc; font-size: 16px;
-        font-family: 'Courier New', monospace;
-        padding: 4px 16px;
-      }
-      .me-first {
-        color: #ffdd44; font-weight: bold;
-      }
-      .me-sub {
-        color: #888; font-size: 14px; margin-top: 20px;
-        font-family: 'Courier New', monospace;
       }
     `;
     document.head.appendChild(style);

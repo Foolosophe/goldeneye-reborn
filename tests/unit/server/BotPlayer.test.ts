@@ -1,444 +1,387 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { BotPlayer } from '../../../server/BotPlayer.js';
-import type { BotState } from '../../../server/BotPlayer.js';
-import {
-  BOT_REACTION_TIME,
-  BOT_MEMORY_DURATION,
-  BOT_RETREAT_HP_THRESHOLD,
-  BOT_SEARCH_DURATION,
-  MAX_HEALTH,
-} from '../../../shared/constants.js';
+import { BotPlayer, type BotPerception } from '../../../server/BotPlayer.js';
 
-const DT = 1 / 60;
-
-/**
- * Helper: advance the bot by calling generateInput repeatedly.
- * Each call simulates one tick at 60 Hz.
- */
-function tickBot(bot: BotPlayer, ticks: number): void {
-  for (let i = 0; i < ticks; i++) {
-    bot.generateInput(DT);
-  }
-}
-
-/**
- * Helper: advance the bot by a given number of seconds worth of ticks.
- */
-function advanceSeconds(bot: BotPlayer, seconds: number): void {
-  tickBot(bot, Math.ceil(seconds * 60));
+/** Helper: create a basic perception with the bot alive and no enemies. */
+function basePerception(overrides?: Partial<BotPerception>): BotPerception {
+  return {
+    selfPos: { x: 5, y: 0, z: -16 },
+    selfYaw: 0,
+    selfPitch: 0,
+    selfAlive: true,
+    enemies: [],
+    lastDamageFrom: null,
+    ...overrides,
+  };
 }
 
 describe('BotPlayer', () => {
   let bot: BotPlayer;
 
   beforeEach(() => {
-    bot = new BotPlayer('bot-1', 0, 0);
+    bot = new BotPlayer('bot-1');
   });
 
-  // ── 1. Initial state ────────────────────────────────────────────
-
-  describe('initial state', () => {
-    it('should start in patrol state', () => {
-      expect(bot.getState()).toBe('patrol');
+  describe('state transitions', () => {
+    it('should start in roam state', () => {
+      bot.generateInput(1 / 60, basePerception());
+      expect(bot.getState()).toBe('roam');
     });
-  });
 
-  // ── 2. setVisibility(true) → alert after generateInput ─────────
-
-  describe('setVisibility(true) → alert', () => {
-    it('should transition to alert when a player is visible', () => {
-      bot.setVisibility(true, 10, 10);
-      bot.generateInput(DT);
+    it('should transition to alert (not engage) when enemy is first visible', () => {
+      const perception = basePerception({
+        enemies: [{ id: 'human', pos: { x: 10, y: 0, z: -16 }, alive: true, hasLOS: true }],
+      });
+      bot.generateInput(1 / 60, perception);
       expect(bot.getState()).toBe('alert');
+      expect(bot.getTargetId()).toBe('human');
     });
 
-    it('should NOT be in combat immediately after seeing a player', () => {
-      bot.setVisibility(true, 10, 10);
-      bot.generateInput(DT);
-      expect(bot.getState()).not.toBe('combat');
+    it('should transition from alert to engage after alert duration', () => {
+      const perception = basePerception({
+        enemies: [{ id: 'human', pos: { x: 10, y: 0, z: -16 }, alive: true, hasLOS: true }],
+      });
+      // Alert duration is ~0.6s (with randomness 0.8-1.2x)
+      for (let i = 0; i < 60; i++) {
+        bot.generateInput(1 / 60, perception);
+      }
+      expect(bot.getState()).toBe('engage');
     });
-  });
 
-  // ── 3. Reaction time → combat ──────────────────────────────────
+    it('should transition to dead when not alive', () => {
+      const perception = basePerception({ selfAlive: false });
+      bot.generateInput(1 / 60, perception);
+      expect(bot.getState()).toBe('dead');
+    });
 
-  describe('reaction time → combat', () => {
-    it('should transition to combat once reaction time elapses (target still visible)', () => {
-      bot.setVisibility(true, 10, 10);
+    it('should return to roam after LOS grace expires', () => {
+      const dt = 1 / 60;
+      // Engage first
+      bot.generateInput(dt, basePerception({
+        enemies: [{ id: 'human', pos: { x: 10, y: 0, z: -16 }, alive: true, hasLOS: true }],
+      }));
 
-      // Tick just enough to expire the reaction timer
-      const ticksNeeded = Math.ceil(BOT_REACTION_TIME / DT) + 2;
-      for (let i = 0; i < ticksNeeded; i++) {
-        bot.setVisibility(true, 10, 10);
-        bot.generateInput(DT);
+      // Move to engage state
+      for (let i = 0; i < 60; i++) {
+        bot.generateInput(dt, basePerception({
+          enemies: [{ id: 'human', pos: { x: 10, y: 0, z: -16 }, alive: true, hasLOS: true }],
+        }));
       }
 
-      expect(bot.getState()).toBe('combat');
+      // Lose LOS — enemy far away (> 15m proximity range)
+      const noLOS = basePerception({
+        enemies: [{ id: 'human', pos: { x: 30, y: 0, z: 20 }, alive: true, hasLOS: false }],
+      });
+
+      // Should stay engaged during grace (2s)
+      bot.generateInput(1.0, noLOS);
+      expect(['alert', 'engage']).toContain(bot.getState());
+
+      // Grace expires (> 2.0s total)
+      bot.generateInput(1.5, noLOS);
+      expect(bot.getState()).toBe('roam');
+      expect(bot.getTargetId()).toBeNull();
     });
 
-    it('should remain alert while reaction timer has not elapsed', () => {
-      bot.setVisibility(true, 10, 10);
+    it('should disengage if target dies', () => {
+      const dt = 1 / 60;
+      bot.generateInput(dt, basePerception({
+        enemies: [{ id: 'human', pos: { x: 10, y: 0, z: -16 }, alive: true, hasLOS: true }],
+      }));
 
-      // Tick only half the reaction time
-      const halfTicks = Math.floor((BOT_REACTION_TIME / DT) * 0.4);
-      for (let i = 0; i < halfTicks; i++) {
-        bot.setVisibility(true, 10, 10);
-        bot.generateInput(DT);
-      }
-
-      expect(bot.getState()).toBe('alert');
-    });
-
-    it('should transition to search if target disappears during alert', () => {
-      bot.setVisibility(true, 10, 10);
-      bot.generateInput(DT);
-      expect(bot.getState()).toBe('alert');
-
-      // Target disappears
-      bot.clearVisibility();
-
-      const ticksNeeded = Math.ceil(BOT_REACTION_TIME / DT) + 2;
-      for (let i = 0; i < ticksNeeded; i++) {
-        bot.generateInput(DT);
-      }
-
-      expect(bot.getState()).toBe('search');
-    });
-  });
-
-  // ── 4. wantsToShoot ────────────────────────────────────────────
-
-  describe('wantsToShoot', () => {
-    it('should return false in patrol state', () => {
-      expect(bot.getState()).toBe('patrol');
-      expect(bot.wantsToShoot()).toBe(false);
-    });
-
-    it('should return false in alert state', () => {
-      bot.setVisibility(true, 10, 10);
-      bot.generateInput(DT);
-      expect(bot.getState()).toBe('alert');
-      expect(bot.wantsToShoot()).toBe(false);
-    });
-
-    it('should return true in combat state', () => {
-      // Transition patrol → alert → combat
-      bot.setVisibility(true, 10, 10);
-      const ticksNeeded = Math.ceil(BOT_REACTION_TIME / DT) + 2;
-      for (let i = 0; i < ticksNeeded; i++) {
-        bot.setVisibility(true, 10, 10);
-        bot.generateInput(DT);
-      }
-
-      expect(bot.getState()).toBe('combat');
-      expect(bot.wantsToShoot()).toBe(true);
-    });
-
-    it('should return true in retreat state', () => {
-      // Get bot into combat first
-      bot.setVisibility(true, 10, 10);
-      const ticksNeeded = Math.ceil(BOT_REACTION_TIME / DT) + 2;
-      for (let i = 0; i < ticksNeeded; i++) {
-        bot.setVisibility(true, 10, 10);
-        bot.generateInput(DT);
-      }
-      expect(bot.getState()).toBe('combat');
-
-      // Drop HP below retreat threshold to trigger retreat
-      const retreatHP = MAX_HEALTH * BOT_RETREAT_HP_THRESHOLD - 1;
-      bot.setHealth(retreatHP);
-      bot.setVisibility(true, 10, 10);
-      bot.generateInput(DT);
-
-      expect(bot.getState()).toBe('retreat');
-      expect(bot.wantsToShoot()).toBe(true);
-    });
-
-    it('should return false in search state', () => {
-      // Go alert, then lose visibility so it transitions to search
-      bot.setVisibility(true, 10, 10);
-      bot.generateInput(DT);
-      bot.clearVisibility();
-
-      const ticksNeeded = Math.ceil(BOT_REACTION_TIME / DT) + 2;
-      for (let i = 0; i < ticksNeeded; i++) {
-        bot.generateInput(DT);
-      }
-
-      expect(bot.getState()).toBe('search');
-      expect(bot.wantsToShoot()).toBe(false);
+      // Target dies
+      bot.generateInput(dt, basePerception({
+        enemies: [{ id: 'human', pos: { x: 10, y: 0, z: -16 }, alive: false, hasLOS: true }],
+      }));
+      expect(bot.getState()).toBe('roam');
     });
   });
 
-  // ── 5. clearVisibility → eventually patrol ─────────────────────
+  describe('input generation', () => {
+    it('should produce empty input when dead', () => {
+      const input = bot.generateInput(1 / 60, basePerception({ selfAlive: false }));
+      expect(input.shoot).toBe(false);
+      expect(input.moveX).toBe(0);
+      expect(input.moveZ).toBe(0);
+    });
 
-  describe('clearVisibility → patrol', () => {
-    it('should return to patrol after memory and search timers expire', () => {
-      // Get into combat
-      bot.setVisibility(true, 10, 10);
-      const ticksNeeded = Math.ceil(BOT_REACTION_TIME / DT) + 2;
-      for (let i = 0; i < ticksNeeded; i++) {
-        bot.setVisibility(true, 10, 10);
-        bot.generateInput(DT);
+    it('should produce movement input in roam', () => {
+      const input = bot.generateInput(1 / 60, basePerception());
+      expect(input.type).toBe('input');
+      expect(typeof input.moveZ).toBe('number');
+      expect(typeof input.lookDeltaX).toBe('number');
+    });
+
+    it('should not shoot during alert state', () => {
+      const perception = basePerception({
+        enemies: [{ id: 'human', pos: { x: 10, y: 0, z: -16 }, alive: true, hasLOS: true }],
+      });
+      const input = bot.generateInput(1 / 60, perception);
+      expect(bot.getState()).toBe('alert');
+      expect(input.shoot).toBe(false);
+    });
+
+    it('should strafe during engagement', () => {
+      const perception = basePerception({
+        enemies: [{ id: 'human', pos: { x: 10, y: 0, z: -16 }, alive: true, hasLOS: true }],
+      });
+      // Get past alert phase
+      for (let i = 0; i < 60; i++) {
+        bot.generateInput(1 / 60, perception);
       }
-      expect(bot.getState()).toBe('combat');
-
-      // Lose sight
-      bot.clearVisibility();
-      bot.generateInput(DT);
-
-      // Should go to search (memory timer is still > 0)
-      expect(bot.getState()).toBe('search');
-
-      // Advance past both memory and search durations
-      const totalSeconds = Math.max(BOT_MEMORY_DURATION, BOT_SEARCH_DURATION) + 1;
-      advanceSeconds(bot, totalSeconds);
-
-      expect(bot.getState()).toBe('patrol');
-    });
-  });
-
-  // ── 6. setHealth triggers wasDamaged ───────────────────────────
-
-  describe('setHealth / wasDamaged', () => {
-    it('should trigger alert via wasDamaged when health decreases while patrolling', () => {
-      expect(bot.getState()).toBe('patrol');
-      bot.setHealth(MAX_HEALTH - 10);
-      // wasDamaged is checked inside updateState which runs in generateInput
-      bot.generateInput(DT);
-      expect(bot.getState()).toBe('alert');
-    });
-
-    it('should NOT trigger wasDamaged when health increases', () => {
-      bot.setHealth(MAX_HEALTH - 20);
-      bot.generateInput(DT); // goes alert from damage
-      // Now set health higher — should not re-trigger
-      // Reset to patrol state by expiring timers
-      advanceSeconds(bot, BOT_MEMORY_DURATION + BOT_SEARCH_DURATION + 2);
-      expect(bot.getState()).toBe('patrol');
-
-      // Increasing health should not cause state change
-      bot.setHealth(MAX_HEALTH);
-      bot.generateInput(DT);
-      expect(bot.getState()).toBe('patrol');
-    });
-  });
-
-  // ── 7. onDamageFrom while patrolling → alert ──────────────────
-
-  describe('onDamageFrom', () => {
-    it('should transition to alert when damaged from a source while patrolling', () => {
-      expect(bot.getState()).toBe('patrol');
-      bot.onDamageFrom(15, 15);
-      // onDamageFrom sets state directly to alert
-      expect(bot.getState()).toBe('alert');
-    });
-
-    it('should use halved reaction time when hit while patrolling', () => {
-      bot.onDamageFrom(15, 15);
-      expect(bot.getState()).toBe('alert');
-
-      // Advance by half reaction time + small buffer — should have transitioned
-      // (because onDamageFrom uses 0.5 * BOT_REACTION_TIME)
-      const halfReactionTicks = Math.ceil((BOT_REACTION_TIME * 0.5) / DT) + 2;
-      for (let i = 0; i < halfReactionTicks; i++) {
-        bot.generateInput(DT);
-      }
-
-      // Without visibility it goes to search, not combat
-      expect(bot.getState()).toBe('search');
-    });
-
-    it('should go to combat after damage reaction if target becomes visible', () => {
-      bot.onDamageFrom(15, 15);
-      expect(bot.getState()).toBe('alert');
-
-      const halfReactionTicks = Math.ceil((BOT_REACTION_TIME * 0.5) / DT) + 2;
-      for (let i = 0; i < halfReactionTicks; i++) {
-        bot.setVisibility(true, 15, 15);
-        bot.generateInput(DT);
-      }
-
-      expect(bot.getState()).toBe('combat');
-    });
-  });
-
-  // ── 8. generateInput returns valid InputPacket ─────────────────
-
-  describe('generateInput → valid InputPacket', () => {
-    it('should return an InputPacket with all required fields', () => {
-      const packet = bot.generateInput(DT);
-
-      expect(packet).toBeDefined();
-      expect(packet.type).toBe('input');
-      expect(typeof packet.seq).toBe('number');
-      expect(packet.seq).toBeGreaterThan(0);
-      expect(typeof packet.moveX).toBe('number');
-      expect(typeof packet.moveZ).toBe('number');
-      expect(typeof packet.lookDeltaX).toBe('number');
-      expect(typeof packet.lookDeltaY).toBe('number');
-      expect(typeof packet.jump).toBe('boolean');
-      expect(typeof packet.sprint).toBe('boolean');
-      expect(typeof packet.crouch).toBe('boolean');
-      expect(typeof packet.shoot).toBe('boolean');
-      expect(typeof packet.reload).toBe('boolean');
-      expect(typeof packet.weaponSlot).toBe('number');
+      expect(bot.getState()).toBe('engage');
+      const input = bot.generateInput(1 / 60, perception);
+      expect(input.moveX).not.toBe(0);
     });
 
     it('should increment seq on each call', () => {
-      const p1 = bot.generateInput(DT);
-      const p2 = bot.generateInput(DT);
-      const p3 = bot.generateInput(DT);
-
-      expect(p2.seq).toBe(p1.seq + 1);
-      expect(p3.seq).toBe(p2.seq + 1);
-    });
-
-    it('should always set lookDeltaY to 0', () => {
-      const packet = bot.generateInput(DT);
-      expect(packet.lookDeltaY).toBe(0);
-    });
-
-    it('should always set reload to false', () => {
-      const packet = bot.generateInput(DT);
-      expect(packet.reload).toBe(false);
-    });
-
-    it('should always set weaponSlot to -1', () => {
-      const packet = bot.generateInput(DT);
-      expect(packet.weaponSlot).toBe(-1);
+      const i1 = bot.generateInput(1 / 60, basePerception());
+      const i2 = bot.generateInput(1 / 60, basePerception());
+      expect(i2.seq).toBe(i1.seq + 1);
     });
   });
 
-  // ── 9. Patrol generates forward movement ───────────────────────
+  describe('stuck detection', () => {
+    it('should jump after being stuck for long enough', () => {
+      const perception = basePerception();
+      bot.generateInput(1 / 60, perception);
 
-  describe('patrol input', () => {
-    it('should generate forward movement (moveZ >= 0) while patrolling', () => {
-      expect(bot.getState()).toBe('patrol');
-      const packet = bot.generateInput(DT);
-
-      // Patrol should move forward (toward waypoint) or stand still while turning
-      expect(packet.moveZ).toBeGreaterThanOrEqual(0);
-    });
-
-    it('should not shoot while patrolling', () => {
-      expect(bot.getState()).toBe('patrol');
-      const packet = bot.generateInput(DT);
-      expect(packet.shoot).toBe(false);
-    });
-
-    it('should not sprint while patrolling', () => {
-      const packet = bot.generateInput(DT);
-      expect(packet.sprint).toBe(false);
-    });
-
-    it('should not crouch while patrolling', () => {
-      const packet = bot.generateInput(DT);
-      expect(packet.crouch).toBe(false);
-    });
-  });
-
-  // ── 10. Combat generates strafing + shooting ──────────────────
-
-  describe('combat input', () => {
-    /** Helper to push bot into combat state. */
-    function enterCombat(b: BotPlayer): void {
-      b.setVisibility(true, 10, 10);
-      const ticksNeeded = Math.ceil(BOT_REACTION_TIME / DT) + 2;
-      for (let i = 0; i < ticksNeeded; i++) {
-        b.setVisibility(true, 10, 10);
-        b.generateInput(DT);
+      let jumped = false;
+      for (let i = 0; i < 120; i++) {
+        const input = bot.generateInput(1 / 60, perception);
+        if (input.jump) {
+          jumped = true;
+          break;
+        }
       }
-    }
-
-    it('should generate shoot=true while in combat', () => {
-      enterCombat(bot);
-      expect(bot.getState()).toBe('combat');
-
-      bot.setVisibility(true, 10, 10);
-      const packet = bot.generateInput(DT);
-      expect(packet.shoot).toBe(true);
-    });
-
-    it('should generate lateral strafing (moveX !== 0) in combat', () => {
-      enterCombat(bot);
-      expect(bot.getState()).toBe('combat');
-
-      bot.setVisibility(true, 10, 10);
-      const packet = bot.generateInput(DT);
-      expect(packet.moveX).not.toBe(0);
-    });
-
-    it('should generate a lookDeltaX to track the target', () => {
-      enterCombat(bot);
-      bot.setVisibility(true, 10, 10);
-      const packet = bot.generateInput(DT);
-      expect(typeof packet.lookDeltaX).toBe('number');
+      expect(jumped).toBe(true);
     });
   });
 
-  // ── Retreat state ──────────────────────────────────────────────
+  describe('target selection', () => {
+    it('should pick closest visible enemy', () => {
+      const perception = basePerception({
+        enemies: [
+          { id: 'far', pos: { x: 30, y: 0, z: -16 }, alive: true, hasLOS: true },
+          { id: 'close', pos: { x: 8, y: 0, z: -16 }, alive: true, hasLOS: true },
+        ],
+      });
+      bot.generateInput(1 / 60, perception);
+      expect(bot.getTargetId()).toBe('close');
+    });
 
-  describe('retreat state', () => {
-    /** Push bot into retreat: combat + low HP. */
-    function enterRetreat(b: BotPlayer): void {
-      b.setVisibility(true, 10, 10);
-      const ticksNeeded = Math.ceil(BOT_REACTION_TIME / DT) + 2;
-      for (let i = 0; i < ticksNeeded; i++) {
-        b.setVisibility(true, 10, 10);
-        b.generateInput(DT);
+    it('should ignore dead enemies', () => {
+      const perception = basePerception({
+        enemies: [
+          { id: 'dead-one', pos: { x: 6, y: 0, z: -16 }, alive: false, hasLOS: true },
+          { id: 'alive-one', pos: { x: 20, y: 0, z: -16 }, alive: true, hasLOS: true },
+        ],
+      });
+      bot.generateInput(1 / 60, perception);
+      expect(bot.getTargetId()).toBe('alive-one');
+    });
+
+    it('should ignore distant enemies without LOS', () => {
+      const perception = basePerception({
+        enemies: [
+          { id: 'hidden', pos: { x: 30, y: 0, z: 20 }, alive: true, hasLOS: false },
+        ],
+      });
+      bot.generateInput(1 / 60, perception);
+      expect(bot.getState()).toBe('roam');
+    });
+
+    it('should engage nearby enemy even without LOS (proximity)', () => {
+      const perception = basePerception({
+        selfPos: { x: 5, y: 0, z: -16 },
+        enemies: [
+          { id: 'nearby', pos: { x: 8, y: 0, z: -16 }, alive: true, hasLOS: false },
+        ],
+      });
+      bot.generateInput(1 / 60, perception);
+      expect(bot.getState()).toBe('alert');
+      expect(bot.getTargetId()).toBe('nearby');
+    });
+  });
+
+  describe('burst fire', () => {
+    it('should pause between bursts during engagement', () => {
+      const perception = basePerception({
+        selfPos: { x: 0, y: 0, z: 0 },
+        selfYaw: 0,
+        enemies: [{ id: 'human', pos: { x: 0, y: 0, z: -12 }, alive: true, hasLOS: true }],
+      });
+
+      // Get past alert + reaction delay (run ~2s of ticks)
+      for (let i = 0; i < 180; i++) {
+        perception.selfYaw += bot.generateInput(1 / 60, perception).lookDeltaX;
       }
-      const retreatHP = MAX_HEALTH * BOT_RETREAT_HP_THRESHOLD - 1;
-      b.setHealth(retreatHP);
-      b.setVisibility(true, 10, 10);
-      b.generateInput(DT);
-    }
 
-    it('should move backward (moveZ === -1) when retreating', () => {
-      enterRetreat(bot);
-      expect(bot.getState()).toBe('retreat');
+      // Count shots over several seconds — should see pauses between bursts
+      let shotCount = 0;
+      let noShotCount = 0;
+      for (let i = 0; i < 300; i++) {
+        const input = bot.generateInput(1 / 60, perception);
+        perception.selfYaw += input.lookDeltaX;
+        if (input.shoot) shotCount++;
+        else noShotCount++;
+      }
 
-      bot.setVisibility(true, 10, 10);
-      const packet = bot.generateInput(DT);
-      expect(packet.moveZ).toBe(-1);
-    });
-
-    it('should crouch while retreating', () => {
-      enterRetreat(bot);
-      bot.setVisibility(true, 10, 10);
-      const packet = bot.generateInput(DT);
-      expect(packet.crouch).toBe(true);
-    });
-
-    it('should return to patrol when memory expires and target not visible', () => {
-      enterRetreat(bot);
-      expect(bot.getState()).toBe('retreat');
-
-      bot.clearVisibility();
-      advanceSeconds(bot, BOT_MEMORY_DURATION + 1);
-      expect(bot.getState()).toBe('patrol');
-    });
-
-    it('should return to combat when HP recovers above threshold', () => {
-      enterRetreat(bot);
-      expect(bot.getState()).toBe('retreat');
-
-      bot.setHealth(MAX_HEALTH * 0.7);
-      bot.setVisibility(true, 10, 10);
-      bot.generateInput(DT);
-      expect(bot.getState()).toBe('combat');
+      // Should have both shots and pauses (not continuous fire)
+      expect(shotCount).toBeGreaterThan(0);
+      expect(noShotCount).toBeGreaterThan(0);
     });
   });
 
-  // ── updatePosition ─────────────────────────────────────────────
+  describe('damage reaction', () => {
+    it('should engage attacker immediately when shot while roaming', () => {
+      const dt = 1 / 60;
+      // Bot is roaming (no enemies visible)
+      bot.generateInput(dt, basePerception());
+      expect(bot.getState()).toBe('roam');
 
-  describe('updatePosition', () => {
-    it('should update internal position used for navigation', () => {
-      // Place the bot right on top of the first waypoint so it advances
-      bot.updatePosition(5, -16, 0);
-      const packet = bot.generateInput(DT);
+      // Bot gets shot by a player behind it (no LOS, but damage reported)
+      const perception = basePerception({
+        enemies: [{ id: 'shooter', pos: { x: 5, y: 0, z: 10 }, alive: true, hasLOS: false }],
+        lastDamageFrom: 'shooter',
+      });
+      bot.generateInput(dt, perception);
+      // Damage reaction skips alert — goes straight to engage
+      expect(bot.getState()).toBe('engage');
+      expect(bot.getTargetId()).toBe('shooter');
+    });
 
-      // After reaching waypoint 0, bot targets waypoint 1 — should still produce valid input
-      expect(packet.type).toBe('input');
+    it('should engage immediately when shot (no alert delay)', () => {
+      const dt = 1 / 60;
+      // Get shot → immediate engage (skips alert)
+      bot.generateInput(dt, basePerception({
+        enemies: [{ id: 'shooter', pos: { x: 10, y: 0, z: -16 }, alive: true, hasLOS: true }],
+        lastDamageFrom: 'shooter',
+      }));
+      expect(bot.getState()).toBe('engage');
+      expect(bot.getTargetId()).toBe('shooter');
+    });
+  });
+
+  describe('stuck escalation', () => {
+    it('should pick farthest waypoint after multiple consecutive stucks', () => {
+      const perception = basePerception();
+      // Stay at the same position for many iterations to trigger consecutive stucks
+      let jumpCount = 0;
+      for (let i = 0; i < 300; i++) {
+        const input = bot.generateInput(1 / 60, perception);
+        if (input.jump) jumpCount++;
+      }
+      // Should have jumped multiple times (escalating stuck detection)
+      expect(jumpCount).toBeGreaterThanOrEqual(3);
+    });
+  });
+
+  describe('aim convergence', () => {
+    it('should continue firing after extended engagement (aim stays locked)', () => {
+      // Bot facing at enemy
+      const perception = basePerception({
+        selfPos: { x: 0, y: 0, z: 0 },
+        selfYaw: 0,
+        enemies: [{ id: 'human', pos: { x: 0, y: 0, z: -12 }, alive: true, hasLOS: true }],
+      });
+
+      // Get past alert + reaction to engage (with yaw tracking)
+      for (let i = 0; i < 120; i++) {
+        perception.selfYaw += bot.generateInput(1 / 60, perception).lookDeltaX;
+      }
+      expect(bot.getState()).toBe('engage');
+
+      // Run 5 seconds of engagement (well past BOT_AIM_CONVERGE_TIME)
+      for (let i = 0; i < 300; i++) {
+        perception.selfYaw += bot.generateInput(1 / 60, perception).lookDeltaX;
+      }
+
+      // After full convergence, bot should still fire consistently
+      let shotCount = 0;
+      for (let i = 0; i < 120; i++) {
+        const input = bot.generateInput(1 / 60, perception);
+        perception.selfYaw += input.lookDeltaX;
+        if (input.shoot) shotCount++;
+      }
+
+      // Should be firing regularly (burst of 3 with 0.5s pause ≈ 6+ shots in 2s)
+      expect(shotCount).toBeGreaterThanOrEqual(4);
+    });
+  });
+
+  describe('burst fire respects cooldown', () => {
+    it('should space shots by at least weapon cooldown', () => {
+      const perception = basePerception({
+        selfPos: { x: 0, y: 0, z: 0 },
+        selfYaw: 0,
+        enemies: [{ id: 'human', pos: { x: 0, y: 0, z: -12 }, alive: true, hasLOS: true }],
+      });
+
+      // Get past alert + reaction delay
+      for (let i = 0; i < 180; i++) {
+        perception.selfYaw += bot.generateInput(1 / 60, perception).lookDeltaX;
+      }
+
+      // Collect shot timestamps
+      const shotTicks: number[] = [];
+      for (let i = 0; i < 300; i++) {
+        const input = bot.generateInput(1 / 60, perception);
+        perception.selfYaw += input.lookDeltaX;
+        if (input.shoot) shotTicks.push(i);
+      }
+
+      // Verify spacing between consecutive shots is >= 9 ticks (0.15s at 60Hz)
+      expect(shotTicks.length).toBeGreaterThanOrEqual(2);
+      for (let i = 1; i < shotTicks.length; i++) {
+        const gap = shotTicks[i]! - shotTicks[i - 1]!;
+        expect(gap).toBeGreaterThanOrEqual(8); // ~0.15s at 60Hz (allow 1 tick tolerance)
+      }
+    });
+  });
+
+  describe('aim alignment', () => {
+    it('should NOT shoot when facing away from target', () => {
+      // Bot at origin, facing +Z (yaw=PI), enemy at -Z direction
+      const perception = basePerception({
+        selfPos: { x: 0, y: 0, z: 0 },
+        selfYaw: Math.PI, // facing completely away from enemy
+        enemies: [{ id: 'human', pos: { x: 0, y: 0, z: -12 }, alive: true, hasLOS: true }],
+      });
+
+      // Get past alert phase
+      for (let i = 0; i < 60; i++) {
+        bot.generateInput(1 / 60, perception);
+        // Do NOT update selfYaw — keep it locked facing away
+      }
+      expect(bot.getState()).toBe('engage');
+
+      // Bot is in engage but facing 180° away — should NOT shoot
+      const input = bot.generateInput(1 / 60, perception);
+      expect(input.shoot).toBe(false);
+    });
+
+    it('should shoot when properly aligned with target', () => {
+      // Bot facing directly at enemy (yaw=0, enemy on -Z axis)
+      const perception = basePerception({
+        selfPos: { x: 0, y: 0, z: 0 },
+        selfYaw: 0,
+        enemies: [{ id: 'human', pos: { x: 0, y: 0, z: -12 }, alive: true, hasLOS: true }],
+      });
+
+      // Get past alert + reaction delay with yaw tracking
+      for (let i = 0; i < 180; i++) {
+        perception.selfYaw += bot.generateInput(1 / 60, perception).lookDeltaX;
+      }
+      expect(bot.getState()).toBe('engage');
+
+      // Now check a window of ticks — some should fire
+      let shotCount = 0;
+      for (let i = 0; i < 60; i++) {
+        const input = bot.generateInput(1 / 60, perception);
+        perception.selfYaw += input.lookDeltaX;
+        if (input.shoot) shotCount++;
+      }
+      expect(shotCount).toBeGreaterThan(0);
     });
   });
 });

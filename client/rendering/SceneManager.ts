@@ -12,8 +12,6 @@ export class SceneManager {
   readonly scene: THREE.Scene;
   readonly renderer: THREE.WebGLRenderer;
   private playerMeshes: Map<string, THREE.Mesh> = new Map();
-  private pickupMeshes: Map<number, THREE.Group> = new Map();
-  private pickupBasePositions: Map<number, { x: number; z: number }> = new Map();
   private colorIndex = 0;
 
   constructor() {
@@ -42,8 +40,11 @@ export class SceneManager {
     return this.renderer.domElement;
   }
 
-  /** Add a colored cube mesh for a remote player. */
+  /** Add a colored cube mesh for a remote player. Returns existing mesh if already present. */
   addPlayerMesh(id: string): THREE.Mesh {
+    const existing = this.playerMeshes.get(id);
+    if (existing) return existing;
+
     const color = PLAYER_COLORS[this.colorIndex % PLAYER_COLORS.length]!;
     this.colorIndex++;
 
@@ -54,7 +55,6 @@ export class SceneManager {
       metalness: 0.2,
     });
     const mesh = new THREE.Mesh(geometry, material);
-
 
     this.scene.add(mesh);
     this.playerMeshes.set(id, mesh);
@@ -94,78 +94,6 @@ export class SceneManager {
       (mesh.material as THREE.MeshStandardMaterial).dispose();
       this.playerMeshes.delete(id);
     }
-  }
-
-  /** Add or update a pickup mesh on the map. */
-  setPickup(id: number, x: number, _y: number, z: number, active: boolean): void {
-    let group = this.pickupMeshes.get(id);
-    if (!group) {
-      group = this.createPickupMesh();
-      this.scene.add(group);
-      this.pickupMeshes.set(id, group);
-    }
-    this.pickupBasePositions.set(id, { x, z });
-    group.position.set(x, 0.6, z);
-    group.visible = active;
-  }
-
-  /** Remove a pickup mesh. */
-  removePickup(id: number): void {
-    const group = this.pickupMeshes.get(id);
-    if (group) {
-      this.scene.remove(group);
-      this.pickupMeshes.delete(id);
-    }
-  }
-
-  /** Animate pickup meshes (floating + rotation). */
-  updatePickups(dt: number): void {
-    const time = performance.now() * 0.001;
-    for (const [id, group] of this.pickupMeshes.entries()) {
-      if (!group.visible) continue;
-      group.rotation.y += dt * 1.5;
-      const base = this.pickupBasePositions.get(id);
-      if (base) {
-        group.position.x = base.x;
-        group.position.z = base.z;
-      }
-      group.position.y = 0.6 + Math.sin(time * 2) * 0.15;
-    }
-  }
-
-  /** Create a floating armor pickup mesh (bright glowing shield). */
-  private createPickupMesh(): THREE.Group {
-    const group = new THREE.Group();
-
-    // Shield body — bright cyan, large enough to spot easily
-    const shieldGeo = new THREE.BoxGeometry(0.8, 0.8, 0.2);
-    const shieldMat = new THREE.MeshStandardMaterial({
-      color: 0x00ffff,
-      roughness: 0.2,
-      metalness: 0.8,
-      emissive: 0x00ffff,
-      emissiveIntensity: 0.8,
-    });
-    const shield = new THREE.Mesh(shieldGeo, shieldMat);
-    group.add(shield);
-
-    // Outer ring to make it more distinctive
-    const ringGeo = new THREE.TorusGeometry(0.6, 0.05, 8, 24);
-    const ringMat = new THREE.MeshStandardMaterial({
-      color: 0x00ffff,
-      emissive: 0x00ffff,
-      emissiveIntensity: 1.0,
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.rotation.x = Math.PI / 2;
-    group.add(ring);
-
-    // Strong glow light visible from far away
-    const glow = new THREE.PointLight(0x00ffff, 3, 10);
-    glow.position.set(0, 0.5, 0);
-    group.add(glow);
-
-    return group;
   }
 
   /** Render the scene with the given camera. */

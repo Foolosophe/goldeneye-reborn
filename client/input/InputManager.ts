@@ -105,6 +105,12 @@ export class InputManager {
     return this.keyboard.isAiming() || this.gamepad.isAiming();
   }
 
+  /** Reset crouch state (called on respawn). */
+  resetCrouch(): void {
+    this.keyboard.resetCrouch();
+    this.gamepad.resetCrouch();
+  }
+
   /** Check if gamepad Cross (X) is pressed (for pointer lock request). */
   isGamepadCrossPressed(): boolean {
     return this.gamepad.isCrossPressed();

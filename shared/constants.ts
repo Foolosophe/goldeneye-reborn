@@ -96,24 +96,6 @@ export const WALL_HEIGHT = 3;
 /** Maximum player health */
 export const MAX_HEALTH = 100;
 
-/** Maximum player armor */
-export const MAX_ARMOR = 100;
-
-/** Fraction of damage absorbed by armor (0-1) */
-export const ARMOR_ABSORPTION = 0.6;
-
-/** Amount of armor granted by a pickup */
-export const ARMOR_PICKUP_VALUE = 100;
-
-/** Number of armor pickups active on the map at once */
-export const ARMOR_PICKUP_COUNT = 2;
-
-/** Time in seconds before an armor pickup respawns after being collected */
-export const ARMOR_RESPAWN_TIME = 30;
-
-/** Pickup collection radius in meters */
-export const PICKUP_COLLECT_RADIUS = 2.5;
-
 /** Damage dealt per hit (default weapon — PP7) */
 export const WEAPON_DAMAGE = 25;
 
@@ -135,35 +117,62 @@ export const RESPAWN_DELAY = 3.0;
 /** Invulnerability duration after respawn in seconds */
 export const RESPAWN_INVULNERABILITY = 2.0;
 
-/** Distance at which bot starts shooting at player */
-export const BOT_SHOOT_RANGE = 30.0;
+// ─── Bot AI ─────────────────────────────────────────────────────────────────
 
-/** Bot accuracy: probability of hitting per shot (0-1) */
-export const BOT_ACCURACY = 0.4;
+/** Max turn speed in radians per second */
+export const BOT_TURN_SPEED = 5.0;
 
-/** Bot fire rate cooldown in seconds (slower than player) */
-export const BOT_FIRE_COOLDOWN = 0.6;
+/** Aim error at the start of an engagement (radians, ~10°) */
+export const BOT_AIM_ERROR_INITIAL = 0.18;
 
-/** Duration the bot remembers where it last saw the player (seconds) */
-export const BOT_MEMORY_DURATION = 4.0;
+/** Minimum aim error after convergence (radians, ~2°) */
+export const BOT_AIM_ERROR_MIN = 0.03;
 
-/** HP threshold below which the bot retreats to cover (percentage) */
-export const BOT_RETREAT_HP_THRESHOLD = 0.3;
+/** Time in seconds for aim error to converge from initial to min */
+export const BOT_AIM_CONVERGE_TIME = 1.8;
 
-/** Duration of combat strafe before switching direction (seconds) */
-export const BOT_STRAFE_INTERVAL = 1.2;
+/** Max angle offset (radians) to target for the bot to decide to fire (~8°) */
+export const BOT_FIRE_ANGLE = 0.14;
 
-/** Distance at which the bot tries to retreat (too close) */
-export const BOT_RETREAT_DISTANCE = 5.0;
+/** Duration in seconds between strafe direction changes in combat */
+export const BOT_STRAFE_INTERVAL = 1.5;
 
-/** Ideal combat distance the bot tries to maintain */
-export const BOT_IDEAL_DISTANCE = 12.0;
+/** Grace period in seconds: bot keeps targeting after losing LOS */
+export const BOT_LOS_GRACE = 2.0;
 
-/** Time the bot searches around last known position before giving up (seconds) */
-export const BOT_SEARCH_DURATION = 6.0;
+/** Seconds without movement before bot considers itself stuck */
+export const BOT_STUCK_TIMEOUT = 0.8;
 
-/** Reaction time before bot starts shooting after spotting player (seconds) */
-export const BOT_REACTION_TIME = 0.5;
+// ─── Bot Burst Fire ─────────────────────────────────────────────────────────
+
+/** Number of shots in a burst before pausing */
+export const BOT_BURST_COUNT = 3;
+
+/** Pause duration between bursts in seconds */
+export const BOT_BURST_PAUSE = 0.5;
+
+// ─── Bot Reaction & Difficulty ──────────────────────────────────────────────
+
+/** Minimum reaction delay before first shot (seconds) */
+export const BOT_REACTION_DELAY_MIN = 0.3;
+
+/** Maximum reaction delay before first shot (seconds) */
+export const BOT_REACTION_DELAY_MAX = 0.7;
+
+/** Alert duration: time spent turning toward target before engaging (seconds) */
+export const BOT_ALERT_DURATION = 0.4;
+
+/** Distance (meters) at which bot detects enemy without LOS */
+export const BOT_PROXIMITY_DETECT_RANGE = 15;
+
+/** Distance (meters) at which bot tries to maintain in combat (won't rush you) */
+export const BOT_PREFERRED_COMBAT_RANGE = 12;
+
+/** Probability (0-1) per second that bot will crouch during combat */
+export const BOT_CROUCH_CHANCE = 0.15;
+
+/** Duration bot stays crouched (seconds) */
+export const BOT_CROUCH_DURATION = 1.5;
 
 // ─── Weapon Feedback ────────────────────────────────────────────────────────
 
@@ -190,54 +199,6 @@ export const ZOOM_SPEED = 300;
 
 /** Mouse/stick sensitivity multiplier when zoomed */
 export const ZOOM_SENSITIVITY_MULTIPLIER = 0.4;
-
-// ─── Match / Deathmatch ──────────────────────────────────────────────────────
-
-/** Kill limit for deathmatch mode */
-export const DEATHMATCH_KILL_LIMIT = 20;
-
-/** Match time limit in seconds (10 minutes) */
-export const MATCH_TIME_LIMIT = 600;
-
-/** Countdown duration before match starts (seconds) */
-export const MATCH_COUNTDOWN = 3;
-
-/** How long the end screen is displayed (seconds) */
-export const MATCH_END_DISPLAY = 10;
-
-// ─── Aim Assist ──────────────────────────────────────────────────────────────
-
-/** Friction factor when crosshair is near an enemy (0 = full stop, 1 = no effect) */
-export const AIM_ASSIST_FRICTION = 0.4;
-
-/** Maximum angle (radians, ~2 degrees) for server-side bullet magnetism */
-export const AIM_ASSIST_MAGNETISM_ANGLE = 0.035;
-
-/** Range within which aim assist is active (meters) */
-export const AIM_ASSIST_RANGE = 40;
-
-/** Screen-space radius in pixels for friction detection */
-export const AIM_ASSIST_FRICTION_RADIUS = 80;
-
-/** Magnetism lerp strength (0-1, how much to bend toward target) */
-export const AIM_ASSIST_MAGNETISM_STRENGTH = 0.15;
-
-// ─── Gamepad Vibration ───────────────────────────────────────────────────────
-
-/** Vibration intensity for firing a shot (0-1) */
-export const VIBRATION_SHOOT = 0.3;
-
-/** Vibration intensity for taking damage (0-1) */
-export const VIBRATION_DAMAGE = 0.5;
-
-/** Vibration intensity for getting a kill (0-1) */
-export const VIBRATION_KILL = 0.7;
-
-/** Vibration intensity for landing a headshot (0-1) */
-export const VIBRATION_HEADSHOT = 0.9;
-
-/** Vibration intensity on death (0-1) */
-export const VIBRATION_DEATH = 0.8;
 
 // ─── Prediction ──────────────────────────────────────────────────────────────
 

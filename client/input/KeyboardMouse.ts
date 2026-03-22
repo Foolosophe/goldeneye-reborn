@@ -116,6 +116,11 @@ export class KeyboardMouseHandler {
     return this.crouching;
   }
 
+  /** Reset crouch state (called on respawn). */
+  resetCrouch(): void {
+    this.crouching = false;
+  }
+
   /** Whether right mouse button is held (ADS/zoom). */
   isAiming(): boolean {
     return this.rightMouseDown;

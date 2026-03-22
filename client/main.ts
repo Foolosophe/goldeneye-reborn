@@ -9,8 +9,6 @@ import { Interpolation } from './network/Interpolation.js';
 import { HUD } from './HUD.js';
 import { TracerSystem } from './rendering/TracerSystem.js';
 import { getWeapon, DEFAULT_WEAPON, WEAPON_LIST } from '@shared/weapons.js';
-import { GamepadHaptics } from './input/GamepadHaptics.js';
-import { AIM_ASSIST_FRICTION, AIM_ASSIST_FRICTION_RADIUS } from '@shared/constants.js';
 import type { ServerMessage, PlayerState, Vec3Tuple } from '@shared/types.js';
 
 // ── Initialize systems ────────────────────────────────────────────────────
@@ -22,7 +20,6 @@ const shootingSystem = new ShootingSystem(sceneManager.scene);
 const interpolation = new Interpolation();
 const hud = new HUD();
 const tracerSystem = new TracerSystem(sceneManager.scene);
-const haptics = new GamepadHaptics();
 
 // Initialize HUD with default weapon
 const defaultWeaponDef = getWeapon(DEFAULT_WEAPON);
@@ -37,7 +34,6 @@ let connected = false;
 let spawnSynced = false;
 let isDead = false;
 let myKills = 0;
-let matchPlaying = false;
 const remoteCrouching = new Map<string, boolean>();
 
 const statusEl = document.getElementById('connection-status');
@@ -78,10 +74,9 @@ function handleServerMessage(msg: ServerMessage): void {
         spawnSynced = true;
       }
 
-      // Update own health and armor from server state
+      // Update own health from server state
       if (myState) {
         hud.setHealth(myState.health);
-        hud.setArmor(myState.armor);
       }
 
       // Remote players
@@ -99,7 +94,9 @@ function handleServerMessage(msg: ServerMessage): void {
     }
 
     case 'player_joined':
-      sceneManager.addPlayerMesh(msg.playerId);
+      if (!sceneManager.hasPlayerMesh(msg.playerId)) {
+        sceneManager.addPlayerMesh(msg.playerId);
+      }
       break;
 
     case 'player_left':
@@ -111,14 +108,10 @@ function handleServerMessage(msg: ServerMessage): void {
       hud.setHealth(msg.health);
       hud.showDamage();
       fpsCamera.addShake();
-      haptics.onDamage();
       break;
 
     case 'hit_marker':
       hud.showHitMarker(msg.victimHealth, msg.headshot);
-      if (msg.headshot) {
-        haptics.onHeadshot();
-      }
       break;
 
     case 'kill':
@@ -126,7 +119,6 @@ function handleServerMessage(msg: ServerMessage): void {
       if (msg.killerId === network.playerId) {
         myKills++;
         hud.setKills(myKills);
-        haptics.onKill();
       }
       break;
 
@@ -135,14 +127,14 @@ function handleServerMessage(msg: ServerMessage): void {
       hud.showDeathScreen(msg.killerId);
       fpsCamera.setZoom(false, 75);
       hud.setScope(false);
-      haptics.onDeath();
       break;
 
     case 'respawn':
       isDead = false;
       hud.hideDeathScreen();
       hud.setHealth(100);
-      hud.setArmor(0);
+      inputManager.resetCrouch();
+      fpsCamera.setCrouching(false);
       localPlayer.setPosition({
         x: msg.position[0],
         y: msg.position[1],
@@ -168,25 +160,6 @@ function handleServerMessage(msg: ServerMessage): void {
       }
       break;
     }
-
-    case 'match_state':
-      matchPlaying = msg.state === 'playing';
-      hud.setMatchState(msg.state, msg.timeRemaining, msg.killLimit, msg.scores);
-      break;
-
-    case 'match_end':
-      hud.showMatchEnd(msg.winner, msg.scores);
-      break;
-
-    case 'pickup_sync':
-      for (const pickup of msg.pickups) {
-        sceneManager.setPickup(pickup.id, pickup.position[0], pickup.position[1], pickup.position[2], pickup.active);
-      }
-      break;
-
-    case 'pickup_collected':
-      // Handled via pickup_sync broadcast
-      break;
   }
 }
 
@@ -221,32 +194,6 @@ function gameLoop(): void {
     sceneManager.getCanvas().click();
   }
 
-  // 1c. Aim assist friction (gamepad only): reduce stick sensitivity near enemies
-  if (inputManager.getActiveDevice() === 'gamepad' && fpsCamera.isLocked()) {
-    let closestScreenDist = Infinity;
-    for (const playerId of interpolation.getTrackedPlayerIds()) {
-      const state = interpolation.getInterpolated(playerId);
-      if (!state) continue;
-      // Project enemy position to screen space
-      const enemyPos = new THREE.Vector3(state.x, state.y + 0.9, state.z);
-      enemyPos.project(fpsCamera.camera);
-      // Convert to pixel distance from center
-      const screenX = enemyPos.x * window.innerWidth * 0.5;
-      const screenY = enemyPos.y * window.innerHeight * 0.5;
-      const dist = Math.sqrt(screenX * screenX + screenY * screenY);
-      // Only consider enemies in front of camera (z < 1 after projection)
-      if (enemyPos.z < 1 && dist < closestScreenDist) {
-        closestScreenDist = dist;
-      }
-    }
-    if (closestScreenDist < AIM_ASSIST_FRICTION_RADIUS) {
-      const t = closestScreenDist / AIM_ASSIST_FRICTION_RADIUS;
-      const factor = AIM_ASSIST_FRICTION + (1 - AIM_ASSIST_FRICTION) * t;
-      actions.lookDeltaX *= factor;
-      actions.lookDeltaY *= factor;
-    }
-  }
-
   // 2. Apply local movement (only when pointer is locked and alive)
   if (fpsCamera.isLocked() && !isDead) {
     // Send inputs to server (if connected)
@@ -254,17 +201,13 @@ function gameLoop(): void {
       // When shooting, include camera position and aim direction
       let aimOrigin: Vec3Tuple | undefined;
       let aimDir: Vec3Tuple | undefined;
-      if (matchPlaying && actions.shoot) {
+      if (actions.shoot) {
         const cam = fpsCamera.camera;
         const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
         aimOrigin = [cam.position.x, cam.position.y, cam.position.z];
         aimDir = [dir.x, dir.y, dir.z];
       }
-      const useGamepad = inputManager.getActiveDevice() === 'gamepad';
-      // Send client position every 6 frames for pickup collection (not every frame)
-      const pos = localPlayer.getPosition();
-      const clientPos: Vec3Tuple | undefined = (network.getSeq() % 6 === 0) ? [pos.x, pos.y, pos.z] : undefined;
-      network.sendInput(actions, aimOrigin, aimDir, useGamepad, clientPos);
+      network.sendInput(actions, aimOrigin, aimDir);
     }
 
     // Optimistic weapon switch: update HUD + ShootingSystem immediately
@@ -295,13 +238,12 @@ function gameLoop(): void {
     fpsCamera.setZoom(wantsZoom, currentWeaponDef.zoomFov);
     hud.setScope(wantsZoom);
 
-    // Shooting (only when match is in playing state)
-    const canShoot = matchPlaying && actions.shoot;
+    // Shooting
+    const canShoot = actions.shoot;
     shootingSystem.setTriggerDown(canShoot);
     const firedShot = shootingSystem.update(dt, fpsCamera.camera);
     if (firedShot) {
       fpsCamera.addRecoil();
-      haptics.onShoot();
       // Local player tracer
       const cam = fpsCamera.camera;
       const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
@@ -330,13 +272,10 @@ function gameLoop(): void {
     }
   }
 
-  // 5. Animate pickups
-  sceneManager.updatePickups(dt);
-
-  // 6. Update camera effects (recoil recovery, screen shake)
+  // 5. Update camera effects (recoil recovery, screen shake)
   fpsCamera.updateEffects(dt);
 
-  // 7. Update tracers
+  // 6. Update tracers
   tracerSystem.update(dt);
 
   // 7. Update HUD

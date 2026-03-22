@@ -42,7 +42,9 @@ export function simulateMovement(
   dt: number,
 ): MovementResult {
   // ── Apply look deltas ──────────────────────────────────────────────
-  const newYaw = rotation.yaw + input.lookDeltaX;
+  let newYaw = rotation.yaw + input.lookDeltaX;
+  // Normalize yaw to [-PI, PI] to prevent unbounded accumulation
+  newYaw = ((newYaw % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
   const newPitch = clampPitch(rotation.pitch + input.lookDeltaY);
 
   // ── Compute desired movement direction in local space ──────────────

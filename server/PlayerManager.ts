@@ -170,7 +170,6 @@ export class PlayerManager {
         rotation: [player.rotation.yaw, player.rotation.pitch],
         state: player.state,
         health: combat?.getHealth(player.id) ?? 100,
-        armor: combat?.getArmor(player.id) ?? 0,
         crouching: player.isCrouching,
         weaponId: combat?.getWeaponId(player.id) ?? 'pp7',
       });
@@ -270,7 +269,7 @@ export class PlayerManager {
     return this.players.get(id)?.isCrouching ?? false;
   }
 
-  /** Get a player's current rotation (for bot tracking). */
+  /** Get a player's current rotation. */
   getPlayerRotation(id: string): { yaw: number; pitch: number } | null {
     const player = this.players.get(id);
     if (!player) return null;

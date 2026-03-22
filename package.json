@@ -4,7 +4,7 @@
   "description": "FPS multijoueur web inspiré de GoldenEye 64",
   "type": "module",
   "scripts": {
-    "dev": "concurrently --kill-others -n server,client -c blue,green \"tsx watch server/index.ts\" \"vite\"",
+    "dev": "concurrently --kill-others --signal SIGTERM -n server,client -c blue,green \"tsx watch server/index.ts\" \"vite\"",
     "build": "tsc -p tsconfig.server.json && vite build",
     "start": "node dist/server/index.js",
     "test": "vitest run",

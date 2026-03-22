@@ -3,8 +3,6 @@ import { PhysicsWorld } from './physics/PhysicsWorld.js';
 import { PlayerManager } from './PlayerManager.js';
 import { CombatSystem } from './CombatSystem.js';
 import { GameLoop, type SendToPlayer } from './GameLoop.js';
-import { MatchManager } from './MatchManager.js';
-import { PickupSystem } from './PickupSystem.js';
 import { BotPlayer } from './BotPlayer.js';
 
 /** A game room containing its own physics, players, and loop. */
@@ -14,9 +12,6 @@ export interface Room {
   physicsWorld: PhysicsWorld;
   combatSystem: CombatSystem;
   gameLoop: GameLoop;
-  matchManager: MatchManager;
-  pickupSystem: PickupSystem;
-  bots: BotPlayer[];
 }
 
 /**
@@ -38,11 +33,7 @@ export class RoomManager {
 
     playerManager.setCombatSystem(combatSystem);
 
-    const matchManager = new MatchManager();
-    const pickupSystem = new PickupSystem();
     const gameLoop = new GameLoop(playerManager, physicsWorld, combatSystem, broadcastState);
-    gameLoop.setMatchManager(matchManager);
-    gameLoop.setPickupSystem(pickupSystem);
     if (sendToPlayer) {
       gameLoop.setSendToPlayer(sendToPlayer);
     }
@@ -50,19 +41,15 @@ export class RoomManager {
       gameLoop.setBroadcastAll(broadcastAll);
     }
 
-    const bots: BotPlayer[] = [];
-    const room: Room = { id, playerManager, physicsWorld, combatSystem, gameLoop, matchManager, pickupSystem, bots };
+    const room: Room = { id, playerManager, physicsWorld, combatSystem, gameLoop };
     this.rooms.set(id, room);
 
-    // Add a bot player (spawns at first SPAWN_POSITIONS slot: (5, -16))
+    // Add a bot player
     const botId = 'bot-1';
     playerManager.addPlayer(botId);
     combatSystem.addPlayer(botId);
-    matchManager.addPlayer(botId, true);
-    const bot = new BotPlayer(botId, 5, -16);
-    bots.push(bot);
+    gameLoop.setBots([new BotPlayer(botId)]);
 
-    gameLoop.setBots(bots);
     gameLoop.start();
     return room;
   }

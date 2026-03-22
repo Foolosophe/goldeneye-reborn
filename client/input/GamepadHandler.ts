@@ -148,6 +148,11 @@ export class GamepadHandler {
     return this.crouching;
   }
 
+  /** Reset crouch state (called on respawn). */
+  resetCrouch(): void {
+    this.crouching = false;
+  }
+
   /** Check if Cross (X) button is currently pressed (for pointer lock trigger). */
   isCrossPressed(): boolean {
     const gamepads = navigator.getGamepads();
