@@ -643,7 +643,15 @@ export class BotPlayer {
       this.crouchTimer = BOT_CROUCH_DURATION * (0.7 + Math.random() * 0.6);
     }
 
-    return {
+    // Compute explicit aim data when shooting (same as human players)
+    const aimYaw = perception.selfYaw + finalDeltaYaw;
+    const aimPitch = perception.selfPitch + finalDeltaPitch;
+    const sinY = Math.sin(aimYaw);
+    const cosY = Math.cos(aimYaw);
+    const sinP = Math.sin(aimPitch);
+    const cosP = Math.cos(aimPitch);
+
+    const packet: InputPacket = {
       type: 'input',
       seq: this.seq,
       moveX,
@@ -657,6 +665,17 @@ export class BotPlayer {
       reload: false,
       weaponSlot: -1,
     };
+
+    if (shouldShoot) {
+      packet.aimOrigin = [
+        perception.selfPos.x,
+        perception.selfPos.y + CAMERA_HEIGHT,
+        perception.selfPos.z,
+      ];
+      packet.aimDir = [sinY * cosP, sinP, -cosY * cosP];
+    }
+
+    return packet;
   }
 
   // ── Pursue (engage without LOS — move toward target) ────────────────

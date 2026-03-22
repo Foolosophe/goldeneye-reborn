@@ -9,6 +9,7 @@ import { Interpolation } from './network/Interpolation.js';
 import { HUD } from './HUD.js';
 import { TracerSystem } from './rendering/TracerSystem.js';
 import { getWeapon, DEFAULT_WEAPON, WEAPON_LIST } from '@shared/weapons.js';
+import { CAMERA_HEIGHT } from '@shared/constants.js';
 import type { ServerMessage, PlayerState, Vec3Tuple } from '@shared/types.js';
 
 // ── Initialize systems ────────────────────────────────────────────────────
@@ -145,7 +146,34 @@ function handleServerMessage(msg: ServerMessage): void {
     case 'shot_fired':
       // Don't show our own tracers from server (we render them locally)
       if (msg.shooterId !== network.playerId) {
-        tracerSystem.addTracer(msg.origin, msg.end, false);
+        // Use interpolated position so the tracer starts from where the model visually is
+        const shooterState = interpolation.getInterpolated(msg.shooterId);
+        if (shooterState) {
+          const dx = msg.end[0] - msg.origin[0];
+          const dy = msg.end[1] - msg.origin[1];
+          const dz = msg.end[2] - msg.origin[2];
+          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          // Normalize direction
+          const invDist = dist > 0.01 ? 1 / dist : 0;
+          const dirX = dx * invDist;
+          const dirY = dy * invDist;
+          const dirZ = dz * invDist;
+          // Recompute origin/end from interpolated position + server direction
+          const visualOrigin: Vec3Tuple = [
+            shooterState.x,
+            shooterState.y + CAMERA_HEIGHT,
+            shooterState.z,
+          ];
+          const visualEnd: Vec3Tuple = [
+            visualOrigin[0] + dirX * dist,
+            visualOrigin[1] + dirY * dist,
+            visualOrigin[2] + dirZ * dist,
+          ];
+          tracerSystem.addTracer(visualOrigin, visualEnd, false);
+        } else {
+          // Fallback: use server-provided origin/end directly
+          tracerSystem.addTracer(msg.origin, msg.end, false);
+        }
       }
       break;
 
